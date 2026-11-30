@@ -11,8 +11,9 @@ import math
 import re
 
 from voice_platform.knowledge.ports import EmbedKind
+from voice_platform.knowledge.text import STOPWORDS
 
-_WORD = re.compile(r"\w+", re.UNICODE)
+_WORD = re.compile(r"[\w\u0900-\u0DFF]+", re.UNICODE)
 
 
 class HashingEmbeddingProvider:
@@ -29,7 +30,8 @@ class HashingEmbeddingProvider:
 
     def _vector(self, text: str) -> list[float]:
         v = [0.0] * self._dims
-        words = [w.lower() for w in _WORD.findall(text)]
+        # Common question words carry no meaning here; leaving them in drowns the content.
+        words = [w.lower() for w in _WORD.findall(text) if w.lower() not in STOPWORDS]
         features = words + [w[i : i + 3] for w in words if len(w) > 3 for i in range(len(w) - 2)]
         for f in features:
             h = int.from_bytes(hashlib.blake2b(f.encode(), digest_size=8).digest(), "big")

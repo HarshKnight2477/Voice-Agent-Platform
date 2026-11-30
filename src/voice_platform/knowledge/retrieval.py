@@ -22,16 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.knowledge.ports import EmbeddingProvider
+from voice_platform.knowledge.text import STOPWORDS
 from voice_platform.runtime.knowledge import Snippet
 
 CANDIDATES = 20
+# Python's \w stops at Indic vowel signs (they are "marks"), which would split Hindi words
+# like "रविवार" into pieces; include the Indic script blocks explicitly.
+WORD = re.compile(r"[\w\u0900-\u0DFF]+", re.UNICODE)
 RRF_K = 60
-
-_STOPWORDS = frozenset(
-    "a an and are as at be but by can could do does for from have how i if in is it me my "
-    "of on or our please so tell that the their there this to us was what when where which "
-    "who why will with would you your hi hello ok okay yes no".split()
-)
 
 
 @dataclass(frozen=True)
@@ -53,8 +51,8 @@ class SearchResult:
 
 
 def keyword_query(question: str) -> str:
-    words = [w.lower() for w in re.findall(r"\w+", question, re.UNICODE)]
-    keep = [w for w in words if len(w) > 1 and w not in _STOPWORDS][:12]
+    words = [w.lower() for w in WORD.findall(question)]
+    keep = [w for w in words if len(w) > 1 and w not in STOPWORDS][:12]
     return " | ".join(dict.fromkeys(keep))
 
 
@@ -140,7 +138,7 @@ class KnowledgeRetriever:
             sim = float(sim or 0.0)
             # Keyword matches get a little slack: an exact dish or product name is strong
             # evidence even when the wording around it differs.
-            if sim >= self._min or (kw and sim >= self._min * 0.75):
+            if sim >= self._min or (kw and sim >= self._min * 0.5):
                 hits.append(KnowledgeHit(cid, did, title, heading, body, round(sim, 3), bool(kw)))
             if len(hits) == self._k:
                 break

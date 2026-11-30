@@ -15,6 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.api.main import build_routes, install_middleware
 from voice_platform.identity.email import AccountEmail
+from voice_platform.knowledge.retrieval import KnowledgeRetriever
+from voice_platform.providers.embeddings.hashing import HashingEmbeddingProvider
+from voice_platform.providers.storage.local import LocalFileStore
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.shared.config import Environment, Settings, get_settings
 from voice_platform.shared.crypto import generate_key
@@ -58,6 +61,7 @@ class Harness:
 async def make_harness(
     app_sessions: async_sessionmaker[AsyncSession],
     telephony: TelephonyProvider | None = None,
+    llm: object | None = None,
     **overrides: object,
 ) -> AsyncIterator[Harness]:
     settings = Settings(
@@ -79,6 +83,11 @@ async def make_harness(
     app.state.email_sender = mailer
     app.state.rate_limiter = limiter
     app.state.telephony = telephony or LiveKitProvider(settings)
+    app.state.knowledge_store = LocalFileStore(settings.knowledge_dir)
+    app.state.knowledge_retriever = KnowledgeRetriever(
+        app_sessions, HashingEmbeddingProvider(), min_similarity=0.15
+    )
+    app.state.llm_provider = llm
     app.dependency_overrides[get_settings] = lambda: settings
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield Harness(client, mailer, limiter, app_sessions)

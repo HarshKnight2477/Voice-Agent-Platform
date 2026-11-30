@@ -57,3 +57,9 @@ Businesses keep their phone provider (Vobiz, Plivo, Exotel, an office phone syst
 
 To let an agent place calls, give the carrier an `outbound_address` (the provider's SIP host). Then `POST /api/v1/calls/outbound` with the number to call from, who to call and `consent_confirmed: true`. Calls are only placed between 09:00 and 21:00 in the business's time zone. Calls are recorded only when the agent's recording notice is set, so callers always hear it first.
 Calls from a real phone need the SIP port reachable from the internet: set `SIP_BIND_IP=0.0.0.0` and `SIP_PUBLIC_IP` to your public IP (with ports 5060 and 10000–10049/UDP forwarded), or use LiveKit Cloud.
+
+## Give your agent knowledge
+
+Create a knowledge base (`POST /api/v1/knowledge-bases`), add documents (upload a PDF/Word/text/CSV/HTML file, a web page URL, or pasted text), and put the knowledge base id in the agent's `knowledge_base_ids`. Documents are processed in the background; `POST /api/v1/knowledge-bases/{id}/search` shows what the agent would find and `POST /api/v1/knowledge/test` shows what it would say.
+
+For the real (free, multilingual) search model run `ollama pull bge-m3` and set `EMBEDDING_PROVIDER=ollama`; `EMBEDDING_PROVIDER=hashing` works with no download. `uv run python scripts/e2e_knowledge_call.py` tests it over a real SIP call.
