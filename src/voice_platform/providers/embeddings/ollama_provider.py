@@ -17,6 +17,10 @@ class OllamaEmbeddingProvider:
         self._model = settings.embedding_model
         self._dims = settings.embedding_dimensions
         self._keep_alive = settings.ollama_keep_alive
+        # On a single small GPU the chat model and the embedding model would evict each
+        # other on every turn (seconds each time). EMBEDDING_ON_CPU keeps embeddings on the
+        # CPU so the chat model stays loaded on the GPU.
+        self._options = {"options": {"num_gpu": 0}} if settings.embedding_on_cpu else {}
         self._client = client or httpx.AsyncClient(
             base_url=settings.ollama_base_url, timeout=httpx.Timeout(60.0, connect=2.0)
         )
@@ -37,7 +41,12 @@ class OllamaEmbeddingProvider:
             try:
                 r = await self._client.post(
                     "/api/embed",
-                    json={"model": self._model, "input": batch, "keep_alive": self._keep_alive},
+                    json={
+                        "model": self._model,
+                        "input": batch,
+                        "keep_alive": self._keep_alive,
+                        **self._options,
+                    },
                 )
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 raise EmbeddingError(f"embedding model unreachable: {type(exc).__name__}") from exc

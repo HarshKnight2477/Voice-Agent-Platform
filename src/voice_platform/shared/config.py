@@ -83,6 +83,7 @@ class Settings(BaseSettings):
     embedding_provider: Literal["ollama", "hashing"] = "ollama"
     embedding_model: str = "bge-m3"
     embedding_dimensions: int = 1024
+    embedding_on_cpu: bool = True  # see OllamaEmbeddingProvider
     knowledge_dir: str = ".knowledge"
     knowledge_max_upload_mb: int = 10
     knowledge_worker_in_api: bool = True  # process documents inside the API process (dev)
@@ -94,7 +95,9 @@ class Settings(BaseSettings):
     def effective_min_similarity(self) -> float:
         if self.knowledge_min_similarity is not None:
             return self.knowledge_min_similarity
-        return 0.15 if self.embedding_provider == "hashing" else 0.45
+        # bge-m3, measured on a sample cafe document: answers scored 0.50-0.63, unrelated
+        # questions (weather, insurance, haircuts) at most 0.43.
+        return 0.15 if self.embedding_provider == "hashing" else 0.47
 
     test_call_token_ttl_minutes: int = Field(default=10, ge=1, le=60)
 

@@ -102,7 +102,7 @@ async def main() -> None:
     c, h, number_id = setup()
     questions = [
         ("How much is a masala dosa?", "120"),
-        ("Is there parking near the cafe?", "parking"),
+        ("Can I leave my car somewhere nearby?", "parking"),  # meaning, not shared words
     ]
     room = f"caller-{secrets.token_hex(4)}"
     heard: list[str] = []
