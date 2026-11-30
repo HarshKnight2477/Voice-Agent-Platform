@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from voice_platform.integrations.custom_api import CustomApiSecrets, CustomApiSettings
+
 Capability = Literal["scheduling", "sms", "email", "custom_tools", "mcp_tools"]
 AuthType = Literal["none", "api_key", "oauth2", "credentials"]
 
@@ -121,6 +123,17 @@ PROVIDERS: dict[str, ProviderInfo] = {
             "api_key",
             TwilioSecrets,
             TwilioSettings,
+        ),
+        ProviderInfo(
+            "custom_api",
+            "Your own system (custom API)",
+            "Let your agent look things up or make changes in your own system: describe the "
+            "actions and your server receives signed requests.",
+            ("custom_tools",),
+            "api_key",
+            CustomApiSecrets,
+            CustomApiSettings,
+            single=False,
         ),
         ProviderInfo(
             "smtp_email",
