@@ -1,0 +1,338 @@
+"use client";
+
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Button, Spinner } from "@/components/ui/button";
+import { Alert, Badge, Card } from "@/components/ui/card";
+import { Field, Input } from "@/components/ui/field";
+import {
+  type AgentConfig,
+  useAgent,
+  useCreateVersion,
+  useDraft,
+  usePhoneNumbers,
+  usePublish,
+  useSaveDraft,
+} from "@/features/agents/api";
+import { useOrgKey, useTemplates } from "@/features/agents/queries";
+import {
+  BusinessSection,
+  CapabilitiesSection,
+  HandoffSection,
+  KnowledgeSection,
+  PersonalitySection,
+  PurposeSection,
+  RulesSection,
+  VoiceSection,
+  type SectionProps,
+} from "@/features/agents/sections";
+import { TestCall } from "@/features/agents/test-call";
+import { api, ApiError, unwrap } from "@/lib/api/client";
+import { cn } from "@/lib/cn";
+
+interface Step {
+  key: string;
+  title: string;
+  intro: string;
+}
+
+export const STEPS: Step[] = [
+  { key: "business", title: "Business", intro: "Tell the agent about your business." },
+  { key: "purpose", title: "Purpose", intro: "What the agent is for, and how it answers the phone." },
+  { key: "personality", title: "Personality", intro: "How the agent sounds to your callers." },
+  { key: "voice", title: "Voice", intro: "Pick a voice. Press play to hear it say your greeting." },
+  { key: "knowledge", title: "Knowledge", intro: "Documents the agent can answer from." },
+  { key: "capabilities", title: "Capabilities", intro: "What the agent is allowed to do." },
+  { key: "rules", title: "Business rules", intro: "Rules the agent always follows." },
+  { key: "handoff", title: "Human handoff", intro: "When and where to pass callers to a person." },
+  { key: "phone", title: "Phone number", intro: "Which number this agent answers." },
+  { key: "test", title: "Test", intro: "Try it before your customers do." },
+  { key: "publish", title: "Publish", intro: "Make this version live." },
+];
+
+function describe(err: unknown): string {
+  if (err instanceof ApiError) {
+    const first = err.problem.errors?.[0];
+    return first ? `${first.field.replace(/^body\.config\./, "")}: ${first.message}` : err.problem.detail ?? err.problem.title;
+  }
+  return "Something went wrong. Try again.";
+}
+
+export function Wizard({ agentId }: { agentId: string }) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const agent = useAgent(agentId);
+  const draft = useDraft(agentId);
+  const templates = useTemplates();
+  const save = useSaveDraft(agentId);
+  const [config, setConfig] = useState<AgentConfig | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const step = Math.min(Math.max(Number(params.get("step") ?? 0), 0), STEPS.length - 1);
+
+  useEffect(() => {
+    if (draft.data && !config) {
+      setConfig(draft.data.config);
+      setRevision(draft.data.revision);
+    }
+  }, [draft.data, config]);
+
+  if (!config || !agent.data) {
+    return (
+      <div className="flex justify-center p-10">
+        {draft.isError ? <Alert>Couldn&apos;t load this agent.</Alert> : <Spinner className="size-6 text-muted" />}
+      </div>
+    );
+  }
+
+  const update: SectionProps["update"] = (change) => {
+    setConfig((c) => (c ? change(c) : c));
+    setDirty(true);
+  };
+
+  async function persist(): Promise<boolean> {
+    if (!dirty || !config) return true;
+    setError(null);
+    try {
+      const saved = await save.mutateAsync({ revision, config });
+      setRevision(saved.revision);
+      setConfig(saved.config);
+      setDirty(false);
+      return true;
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 409
+          ? "Someone else changed this agent. Reload to see their changes."
+          : describe(err),
+      );
+      return false;
+    }
+  }
+
+  async function go(to: number) {
+    if (await persist()) router.push(`/agents/${agentId}/setup?step=${to}`);
+  }
+
+  const template = templates.data?.find((t) => t.key === agent.data.template_key);
+  const props: SectionProps = { config, update, advanced };
+  const current = STEPS[step];
+  const body: Record<string, ReactNode> = {
+    business: <BusinessSection {...props} />,
+    purpose: <PurposeSection {...props} />,
+    personality: <PersonalitySection {...props} />,
+    voice: <VoiceSection {...props} />,
+    knowledge: <KnowledgeSection {...props} suggestions={template?.suggested_knowledge ?? []} />,
+    capabilities: <CapabilitiesSection {...props} />,
+    rules: <RulesSection {...props} />,
+    handoff: <HandoffSection {...props} />,
+    phone: <PhoneStep agentId={agentId} />,
+    test: <TestStep agentId={agentId} beforeStart={persist} />,
+    publish: <PublishStep agentId={agentId} beforePublish={persist} onDone={() => router.push(`/agents/${agentId}`)} />,
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted">
+            Setting up <span className="font-medium text-text">{agent.data.name}</span>
+            {template && <> · {template.name}</>}
+          </p>
+          <h1 className="text-2xl font-semibold">{current.title}</h1>
+          <p className="text-sm text-muted">{current.intro}</p>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+          Advanced mode
+        </label>
+      </div>
+
+      <nav aria-label="Setup steps">
+        <ol className="flex flex-wrap gap-1">
+          {STEPS.map((s, i) => (
+            <li key={s.key}>
+              <button
+                type="button"
+                onClick={() => go(i)}
+                aria-current={i === step ? "step" : undefined}
+                className={cn(
+                  "flex items-center gap-1 rounded-full px-3 py-1 text-xs",
+                  i === step ? "bg-primary text-primary-fg" : i < step ? "bg-surface-2 text-text" : "text-muted hover:bg-surface-2",
+                )}
+              >
+                {i < step && <Check className="size-3" aria-hidden />}
+                {i + 1}. {s.title}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      {error && <Alert>{error}</Alert>}
+      <Card>{body[current.key]}</Card>
+
+      <div className="flex items-center justify-between">
+        <Button variant="secondary" onClick={() => go(step - 1)} disabled={step === 0}>
+          <ArrowLeft className="size-4" aria-hidden /> Back
+        </Button>
+        <span className="text-sm text-muted" aria-live="polite">
+          {save.isPending ? "Saving…" : dirty ? "Unsaved changes" : "All changes saved"}
+        </span>
+        {step < STEPS.length - 1 && (
+          <Button onClick={() => go(step + 1)} loading={save.isPending}>
+            Next <ArrowRight className="size-4" aria-hidden />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 9. Phone number
+
+function PhoneStep({ agentId }: { agentId: string }) {
+  const numbers = usePhoneNumbers();
+  const qc = useQueryClient();
+  const org = useOrgKey();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function assign(numberId: string, agent: string | null) {
+    setBusy(numberId);
+    setError(null);
+    try {
+      unwrap(
+        await api.PATCH("/api/v1/phone-numbers/{number_id}", {
+          params: { path: { number_id: numberId } },
+          body: { agent_id: agent },
+        }),
+      );
+      await qc.invalidateQueries({ queryKey: [org, "phone-numbers"] });
+    } catch (err) {
+      setError(describe(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (numbers.isLoading) return <Spinner className="text-muted" />;
+  const list = numbers.data?.data ?? [];
+  return (
+    <div className="space-y-4">
+      {error && <Alert>{error}</Alert>}
+      {list.length === 0 ? (
+        <Alert tone="warning">
+          No phone numbers connected yet. You can skip this: test from the browser now, and connect your business
+          number later under Phone numbers.
+        </Alert>
+      ) : (
+        <ul className="space-y-2">
+          {list.map((n) => {
+            const mine = n.agent_id === agentId;
+            return (
+              <li key={n.id} className="flex items-center justify-between gap-3 rounded-md border border-border p-3 text-sm">
+                <span>
+                  <span className="font-medium">{n.e164}</span> {n.label && <span className="text-muted">· {n.label}</span>}{" "}
+                  {mine ? <Badge tone="success">Answered by this agent</Badge> : n.agent_id ? <Badge>Used by another agent</Badge> : null}
+                </span>
+                <Button
+                  variant={mine ? "secondary" : "primary"}
+                  loading={busy === n.id}
+                  onClick={() => assign(n.id, mine ? null : agentId)}
+                >
+                  {mine ? "Stop using" : "Use this number"}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="text-sm text-muted">Calls reach the agent only after you publish it.</p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 10. Test
+
+function TestStep({ agentId, beforeStart }: { agentId: string; beforeStart: () => Promise<boolean> }) {
+  const createVersion = useCreateVersion(agentId);
+  const [versionId, setVersionId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function prepare() {
+    setError(null);
+    if (!(await beforeStart())) return;
+    try {
+      const v = await createVersion.mutateAsync("Test from setup");
+      setVersionId(v.id);
+    } catch (err) {
+      setError(describe(err));
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">
+        This saves your settings as a test version (not live) and lets you talk to it. Try a question about your hours,
+        ask for a person, or say nothing for a while.
+      </p>
+      {error && <Alert>{error}</Alert>}
+      {versionId ? (
+        <TestCall agentId={agentId} versionId={versionId} />
+      ) : (
+        <Button onClick={prepare} loading={createVersion.isPending}>
+          Prepare a test
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 11. Publish
+
+function PublishStep({
+  agentId,
+  beforePublish,
+  onDone,
+}: {
+  agentId: string;
+  beforePublish: () => Promise<boolean>;
+  onDone: () => void;
+}) {
+  const createVersion = useCreateVersion(agentId);
+  const publish = usePublish(agentId);
+  const [note, setNote] = useState("First version");
+  const [error, setError] = useState<string | null>(null);
+
+  async function run() {
+    setError(null);
+    if (!(await beforePublish())) return;
+    try {
+      const v = await createVersion.mutateAsync(note);
+      await publish.mutateAsync(v.id);
+      onDone();
+    } catch (err) {
+      setError(describe(err));
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">
+        Publishing saves a new version and makes it the one that answers calls. Calls already in progress keep the
+        version they started with. You can roll back at any time.
+      </p>
+      <Field label="What changed (for your version history)">
+        {(p) => <Input {...p} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
+      </Field>
+      {error && <Alert>{error}</Alert>}
+      <Button onClick={run} loading={createVersion.isPending || publish.isPending}>
+        Publish agent
+      </Button>
+    </div>
+  );
+}
