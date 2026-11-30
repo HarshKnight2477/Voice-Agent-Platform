@@ -2892,6 +2892,77 @@
      }
     }
    }
+  },
+  "/api/v1/voices": {
+   "get": {
+    "tags": [
+     "voices"
+    ],
+    "summary": "List Voices",
+    "operationId": "list_voices_api_v1_voices_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/VoiceOut"
+         },
+         "type": "array",
+         "title": "Response List Voices Api V1 Voices Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/voices/{voice_id}/preview": {
+   "post": {
+    "tags": [
+     "voices"
+    ],
+    "summary": "Preview Voice",
+    "description": "A short sample in this voice (WAV). Text is capped, and the API's per-user rate\nlimit applies, so this can't be used as a free speech service.",
+    "operationId": "preview_voice_api_v1_voices__voice_id__preview_post",
+    "parameters": [
+     {
+      "name": "voice_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Voice Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PreviewRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
@@ -5085,6 +5156,26 @@
     "type": "object",
     "title": "Personality"
    },
+   "PreviewRequest": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Text",
+      "default": "Hi, thanks for calling. How can I help you today?"
+     },
+     "speaking_rate": {
+      "type": "number",
+      "maximum": 1.3,
+      "minimum": 0.7,
+      "title": "Speaking Rate",
+      "default": 1.0
+     }
+    },
+    "type": "object",
+    "title": "PreviewRequest"
+   },
    "PublishResult": {
     "properties": {
      "agent_id": {
@@ -5498,6 +5589,13 @@
      "description": {
       "type": "string",
       "title": "Description"
+     },
+     "suggested_knowledge": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Suggested Knowledge"
      }
     },
     "type": "object",
@@ -5505,7 +5603,8 @@
      "key",
      "name",
      "industry",
-     "description"
+     "description",
+     "suggested_knowledge"
     ],
     "title": "TemplateOut"
    },
@@ -6001,11 +6100,53 @@
     ],
     "title": "VersionSummary"
    },
+   "VoiceOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "gender": {
+      "type": "string",
+      "title": "Gender"
+     },
+     "accent": {
+      "type": "string",
+      "title": "Accent"
+     },
+     "languages": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Languages"
+     },
+     "recommended": {
+      "type": "boolean",
+      "title": "Recommended"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "gender",
+     "accent",
+     "languages",
+     "recommended"
+    ],
+    "title": "VoiceOut"
+   },
    "VoiceSettings": {
     "properties": {
      "provider": {
       "type": "string",
       "enum": [
+       "local",
        "cartesia",
        "elevenlabs",
        "deepgram",

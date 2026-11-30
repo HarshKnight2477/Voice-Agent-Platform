@@ -862,6 +862,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/voices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Voices */
+        get: operations["list_voices_api_v1_voices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/voices/{voice_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Voice
+         * @description A short sample in this voice (WAV). Text is capped, and the API's per-user rate
+         *     limit applies, so this can't be used as a free speech service.
+         */
+        post: operations["preview_voice_api_v1_voices__voice_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1723,6 +1761,19 @@ export interface components {
              */
             persona_name: string;
         };
+        /** PreviewRequest */
+        PreviewRequest: {
+            /**
+             * Text
+             * @default Hi, thanks for calling. How can I help you today?
+             */
+            text: string;
+            /**
+             * Speaking Rate
+             * @default 1
+             */
+            speaking_rate: number;
+        };
         /** PublishResult */
         PublishResult: {
             /**
@@ -1891,6 +1942,8 @@ export interface components {
             industry: string;
             /** Description */
             description: string;
+            /** Suggested Knowledge */
+            suggested_knowledge: string[];
         };
         /** TestCallCreate */
         TestCallCreate: {
@@ -2104,6 +2157,21 @@ export interface components {
             /** Published At */
             published_at: string | null;
         };
+        /** VoiceOut */
+        VoiceOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Gender */
+            gender: string;
+            /** Accent */
+            accent: string;
+            /** Languages */
+            languages: string[];
+            /** Recommended */
+            recommended: boolean;
+        };
         /**
          * VoiceSettings
          * @description Provider-neutral voice choice. Validated against real provider catalogs in Phase 3.
@@ -2114,7 +2182,7 @@ export interface components {
              * @default cartesia
              * @enum {string}
              */
-            provider: "cartesia" | "elevenlabs" | "deepgram" | "livekit_inference";
+            provider: "local" | "cartesia" | "elevenlabs" | "deepgram" | "livekit_inference";
             /**
              * Voice Id
              * @default
@@ -4129,6 +4197,59 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TestOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_voices_api_v1_voices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceOut"][];
+                };
+            };
+        };
+    };
+    preview_voice_api_v1_voices__voice_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                voice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
