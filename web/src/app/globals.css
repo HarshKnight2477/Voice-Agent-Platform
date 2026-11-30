@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/* Design tokens. Components use these names only, so light/dark and future brand
+   changes happen here. Dark mode follows the system unless the user picks one. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f7f7f8;
+  --surface: #ffffff;
+  --surface-2: #f1f2f4;
+  --border: #e3e5e8;
+  --text: #17181c;
+  --text-muted: #5c606b;
+  --primary: #2453d6;
+  --primary-fg: #ffffff;
+  --danger: #c4312b;
+  --success: #1f7a4d;
+  --warning: #a35c00;
+  --ring: #2453d6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --bg: #0f1013;
+    --surface: #17181c;
+    --surface-2: #1f2127;
+    --border: #2c2f36;
+    --text: #eceef2;
+    --text-muted: #a2a7b3;
+    --primary: #6f93ff;
+    --primary-fg: #0b0c10;
+    --danger: #ff7b74;
+    --success: #4cc38a;
+    --warning: #f0b24a;
+    --ring: #6f93ff;
+  }
+}
+
+:root.dark {
+  --bg: #0f1013;
+  --surface: #17181c;
+  --surface-2: #1f2127;
+  --border: #2c2f36;
+  --text: #eceef2;
+  --text-muted: #a2a7b3;
+  --primary: #6f93ff;
+  --primary-fg: #0b0c10;
+  --danger: #ff7b74;
+  --success: #4cc38a;
+  --warning: #f0b24a;
+  --ring: #6f93ff;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-fg);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
