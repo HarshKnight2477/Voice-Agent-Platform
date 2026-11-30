@@ -201,6 +201,75 @@ class Advanced(_Strict):
         return self
 
 
+# ---------------------------------------------------------------- workflows
+
+_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]{0,39})\}")
+
+
+class WorkflowStep(_Strict):
+    """Collect one detail from the caller, in order."""
+
+    slot: str = Field(max_length=40)
+    question: str = Field(min_length=1, max_length=200)
+    kind: Literal["text", "name", "phone", "date", "time", "number"] = "text"
+
+    @field_validator("slot")
+    @classmethod
+    def _slot(cls, v: str) -> str:
+        if not _KEY.match(v):
+            raise ValueError("slot must be lowercase letters, digits and _")
+        return v
+
+
+class WorkflowAction(_Strict):
+    """What happens once every detail is collected and the caller has confirmed."""
+
+    tool: str = Field(min_length=1, max_length=60)
+    # Tool argument -> template using collected details, e.g. {"party_size": "{guests}"}.
+    arguments: dict[str, Annotated[str, Field(max_length=300)]] = Field(
+        default_factory=dict, max_length=12
+    )
+
+
+class Workflow(_Strict):
+    """A step-by-step flow the agent follows exactly (e.g. take a booking): code decides
+    the order of questions, checks the answers, and only runs the action after the caller
+    confirms. The model handles the conversation around it."""
+
+    key: str = Field(max_length=40)
+    name: str = Field(min_length=1, max_length=80)
+    # The caller's goal (as recorded by the agent) that starts this flow, e.g. "reservation".
+    triggers: list[Annotated[str, Field(min_length=2, max_length=60)]] = Field(
+        min_length=1, max_length=10
+    )
+    steps: list[WorkflowStep] = Field(min_length=1, max_length=12)
+    action: WorkflowAction | None = None
+    # Said once the action has run, e.g. "Thanks, someone will call you back today."
+    done_message: str = Field(default="", max_length=300)
+
+    @field_validator("key")
+    @classmethod
+    def _key(cls, v: str) -> str:
+        if not _KEY.match(v):
+            raise ValueError("key must be lowercase letters, digits and _")
+        return v
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Workflow:
+        slots = [s.slot for s in self.steps]
+        if len(set(slots)) != len(slots):
+            raise ValueError(f"{self.key}: each step must collect a different detail")
+        if self.action:
+            for value in self.action.arguments.values():
+                for ref in _PLACEHOLDER.findall(value):
+                    if ref not in slots:
+                        raise ValueError(
+                            f"{self.key}: action uses {{{ref}}}, which no step collects"
+                        )
+        return self
+
+
 class AgentConfig(_Strict):
     schema_version: Literal[1] = 1
     purpose: str = Field(default="Answer calls for the business.", max_length=500)
@@ -219,6 +288,7 @@ class AgentConfig(_Strict):
     limits: Limits = Field(default_factory=Limits)
     tools: list[ToolGrant] = Field(default_factory=list, max_length=30)
     knowledge_base_ids: list[str] = Field(default_factory=list, max_length=10)
+    workflows: list[Workflow] = Field(default_factory=list, max_length=10)
     advanced: Advanced = Field(default_factory=Advanced)
 
     @field_validator("language")
@@ -226,6 +296,14 @@ class AgentConfig(_Strict):
     def _lang(cls, v: str) -> str:
         if not _LANG.match(v):
             raise ValueError("language must look like en-US or hi-IN")
+        return v
+
+    @field_validator("workflows")
+    @classmethod
+    def _unique_workflows(cls, v: list[Workflow]) -> list[Workflow]:
+        keys = [w.key for w in v]
+        if len(set(keys)) != len(keys):
+            raise ValueError("workflow keys must be unique")
         return v
 
     @field_validator("tools")

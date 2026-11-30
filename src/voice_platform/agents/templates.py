@@ -30,6 +30,57 @@ class Template:
         return AgentConfig.model_validate(data)
 
 
+def _callback_workflow() -> dict[str, Any]:
+    """Works today with no integrations: collects details and saves a message."""
+    return {
+        "key": "callback",
+        "name": "Callback request",
+        "triggers": ["callback", "message", "call back", "call me"],
+        "steps": [
+            {"slot": "caller_name", "question": "What's your name?", "kind": "name"},
+            {
+                "slot": "callback_number",
+                "question": "What's the best number to reach you?",
+                "kind": "phone",
+            },
+            {"slot": "topic", "question": "What would you like us to call you about?"},
+        ],
+        "action": {
+            "tool": "take_message",
+            "arguments": {
+                "caller_name": "{caller_name}",
+                "callback_number": "{callback_number}",
+                "message": "{topic}",
+            },
+        },
+        "done_message": "Thanks, I've passed your message on. Someone will call you back soon.",
+    }
+
+
+def _booking_workflow(
+    key: str, name: str, triggers: list[str], tool: str, size_question: str | None
+) -> dict[str, Any]:
+    steps = [
+        {"slot": "date", "question": "What day would you like?", "kind": "date"},
+        {"slot": "time", "question": "What time suits you?", "kind": "time"},
+    ]
+    if size_question:
+        steps.append({"slot": "party_size", "question": size_question, "kind": "number"})
+    steps.append(
+        {"slot": "customer_name", "question": "What name should I put it under?", "kind": "name"}
+    )
+    args = {"date": "{date}", "time": "{time}", "name": "{customer_name}"}
+    if size_question:
+        args["party_size"] = "{party_size}"
+    return {
+        "key": key,
+        "name": name,
+        "triggers": triggers,
+        "steps": steps,
+        "action": {"tool": tool, "arguments": args},
+    }
+
+
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri")
 _MESSAGE_AND_TRANSFER = (
     {"name": "take_message", "scopes": ["messages:create"]},
@@ -60,6 +111,7 @@ TEMPLATES: dict[str, Template] = {
                     {"name": "transfer_to_human"},
                     {"name": "take_message", "scopes": ["messages:create"]},
                 ],
+                "workflows": [_callback_workflow()],
             },
         ),
         Template(
@@ -84,7 +136,18 @@ TEMPLATES: dict[str, Template] = {
                     {"name": "create_reservation", "scopes": ["reservations:create"]},
                     {"name": "cancel_reservation", "scopes": ["reservations:cancel"]},
                     {"name": "send_confirmation", "scopes": ["messages:send"]},
+                    {"name": "take_message", "scopes": ["messages:create"]},
                     {"name": "transfer_to_human"},
+                ],
+                "workflows": [
+                    _booking_workflow(
+                        "reservation",
+                        "Table reservation",
+                        ["reservation", "book a table", "booking", "table"],
+                        "create_reservation",
+                        "How many people?",
+                    ),
+                    _callback_workflow(),
                 ],
             },
         ),
@@ -115,6 +178,16 @@ TEMPLATES: dict[str, Template] = {
                     {"name": "reschedule_appointment", "scopes": ["appointments:update"]},
                     {"name": "cancel_appointment", "scopes": ["appointments:cancel"]},
                     *_MESSAGE_AND_TRANSFER,
+                ],
+                "workflows": [
+                    _booking_workflow(
+                        "appointment",
+                        "Book an appointment",
+                        ["appointment", "booking", "check-up", "cleaning"],
+                        "book_appointment",
+                        None,
+                    ),
+                    _callback_workflow(),
                 ],
             },
             suggested_knowledge=(

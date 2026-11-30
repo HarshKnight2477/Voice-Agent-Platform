@@ -976,6 +976,8 @@ export interface components {
             tools?: components["schemas"]["ToolGrant"][];
             /** Knowledge Base Ids */
             knowledge_base_ids?: string[];
+            /** Workflows */
+            workflows?: components["schemas"]["Workflow"][];
             advanced?: components["schemas"]["Advanced"];
         };
         /** AgentCreate */
@@ -2193,6 +2195,56 @@ export interface components {
              * @default 1
              */
             speaking_rate: number;
+        };
+        /**
+         * Workflow
+         * @description A step-by-step flow the agent follows exactly (e.g. take a booking): code decides
+         *     the order of questions, checks the answers, and only runs the action after the caller
+         *     confirms. The model handles the conversation around it.
+         */
+        Workflow: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Triggers */
+            triggers: string[];
+            /** Steps */
+            steps: components["schemas"]["WorkflowStep"][];
+            action?: components["schemas"]["WorkflowAction"] | null;
+            /**
+             * Done Message
+             * @default
+             */
+            done_message: string;
+        };
+        /**
+         * WorkflowAction
+         * @description What happens once every detail is collected and the caller has confirmed.
+         */
+        WorkflowAction: {
+            /** Tool */
+            tool: string;
+            /** Arguments */
+            arguments?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * WorkflowStep
+         * @description Collect one detail from the caller, in order.
+         */
+        WorkflowStep: {
+            /** Slot */
+            slot: string;
+            /** Question */
+            question: string;
+            /**
+             * Kind
+             * @default text
+             * @enum {string}
+             */
+            kind: "text" | "name" | "phone" | "date" | "time" | "number";
         };
     };
     responses: never;

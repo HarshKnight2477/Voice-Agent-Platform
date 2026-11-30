@@ -35,8 +35,9 @@ def to_speech(text: str, max_chars: int = MAX_SPOKEN_CHARS) -> str:
 
 # Speech-to-text models (Whisper especially) sometimes loop on noise or silence:
 # "All right. All right. All right. ..." A phrase repeated 3+ times in a row is collapsed
-# to one; nobody says the same sentence three times running on a phone call.
-_REPEATED_PHRASE = re.compile(r"(\b[^.!?,]{2,60}?[.!?,]?)(?:\s*\1){2,}", re.IGNORECASE)
+# to one; nobody says the same sentence three times running on a phone call. Single
+# words are left alone: "one one one" is how people read out phone numbers.
+_REPEATED_PHRASE = re.compile(r"(\b[^.!?,\s]+\s+[^.!?,]{1,58}?[.!?,]?)(?:\s*\1){2,}", re.IGNORECASE)
 
 
 def clean_transcript(text: str) -> str:

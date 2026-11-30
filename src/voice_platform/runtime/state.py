@@ -61,6 +61,11 @@ class ConversationState(BaseModel):
     # ("yes", "that's right", ...). The model's own judgement never confirms an action.
     last_user_affirmed: bool = False
     opening: str = ""  # what the agent said when it answered
+    # Active step-by-step workflow (runtime/workflow.py) and what it tells the agent.
+    workflow_key: str | None = None
+    workflow_status: str | None = None  # collecting | confirming | done | unavailable
+    workflow_note: str | None = None
+    workflow_awaiting: str | None = None  # the detail the agent was told to ask for
 
     @property
     def missing_slots(self) -> list[str]:
@@ -75,6 +80,8 @@ class ConversationState(BaseModel):
     def summary_for_prompt(self) -> str:
         """Short, stable rendering for the dynamic part of the system prompt."""
         lines: list[str] = []
+        if self.workflow_note:  # the task structure comes first
+            lines.append(self.workflow_note)
         if self.opening and self.turns <= 1:
             lines.append(f'You opened the call by saying: "{self.opening}"')
         if self.intent:
@@ -85,7 +92,7 @@ class ConversationState(BaseModel):
                 "Already known (do not ask again): "
                 + "; ".join(f"{k}={v}" for k, v in sorted(known.items()))
             )
-        if self.missing_slots:
+        if not self.workflow_note and self.missing_slots:
             lines.append("Still needed, ask one at a time: " + ", ".join(self.missing_slots))
         if self.pending_confirmation:
             lines.append("Waiting for the caller to confirm: " + self.pending_confirmation.readback)

@@ -25,6 +25,7 @@ import {
   type SectionProps,
 } from "@/features/agents/sections";
 import { TestCall } from "@/features/agents/test-call";
+import { WorkflowsSection } from "@/features/agents/workflows-section";
 import { can, useMe } from "@/features/auth/session";
 import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
@@ -189,6 +190,7 @@ function Settings({ agentId }: { agentId: string }) {
     ["Voice", <VoiceSection key="v" {...props} />],
     ["Knowledge", <KnowledgeSection key="k" {...props} />],
     ["Capabilities", <CapabilitiesSection key="c" {...props} />],
+    ["Step-by-step flows", <WorkflowsSection key="w" {...props} />],
     ["Business rules", <RulesSection key="r" {...props} />],
     ["Human handoff", <HandoffSection key="h" {...props} />],
   ];

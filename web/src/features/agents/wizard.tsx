@@ -29,6 +29,7 @@ import {
   type SectionProps,
 } from "@/features/agents/sections";
 import { TestCall } from "@/features/agents/test-call";
+import { WorkflowsSection } from "@/features/agents/workflows-section";
 import { api, ApiError, unwrap } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
 
@@ -44,7 +45,7 @@ export const STEPS: Step[] = [
   { key: "personality", title: "Personality", intro: "How the agent sounds to your callers." },
   { key: "voice", title: "Voice", intro: "Pick a voice. Press play to hear it say your greeting." },
   { key: "knowledge", title: "Knowledge", intro: "Documents the agent can answer from." },
-  { key: "capabilities", title: "Capabilities", intro: "What the agent is allowed to do." },
+  { key: "capabilities", title: "Capabilities", intro: "What the agent is allowed to do, and tasks it must follow step by step." },
   { key: "rules", title: "Business rules", intro: "Rules the agent always follows." },
   { key: "handoff", title: "Human handoff", intro: "When and where to pass callers to a person." },
   { key: "phone", title: "Phone number", intro: "Which number this agent answers." },
@@ -126,7 +127,15 @@ export function Wizard({ agentId }: { agentId: string }) {
     personality: <PersonalitySection {...props} />,
     voice: <VoiceSection {...props} />,
     knowledge: <KnowledgeSection {...props} suggestions={template?.suggested_knowledge ?? []} />,
-    capabilities: <CapabilitiesSection {...props} />,
+    capabilities: (
+      <div className="space-y-8">
+        <CapabilitiesSection {...props} />
+        <div className="space-y-3 border-t border-border pt-6">
+          <h2 className="font-medium">Step-by-step flows</h2>
+          <WorkflowsSection {...props} />
+        </div>
+      </div>
+    ),
     rules: <RulesSection {...props} />,
     handoff: <HandoffSection {...props} />,
     phone: <PhoneStep agentId={agentId} />,

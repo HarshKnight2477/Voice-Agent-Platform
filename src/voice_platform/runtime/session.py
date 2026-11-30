@@ -40,6 +40,7 @@ from voice_platform.runtime.llm import (
 from voice_platform.runtime.prompts import build_system_prompt
 from voice_platform.runtime.speech import clean_transcript, to_speech
 from voice_platform.runtime.state import ConversationState, EscalationStatus
+from voice_platform.runtime.workflow import WorkflowRunner
 from voice_platform.shared.logging import get_logger
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import CallToolCounters, Outcome, ToolGateway
@@ -154,6 +155,7 @@ class CallSession:
         self.state = ConversationState(required_slots=required_slots or [])
         self.history: list[Message] = []
         self._counters = CallToolCounters()
+        self._workflows = WorkflowRunner(config.workflows, gateway, self._counters)
         self._silences = 0
         self._started_at: datetime | None = None
         self.ended = False
@@ -244,6 +246,7 @@ class CallSession:
         self.state.turns += 1
         self.state.last_user_affirmed = is_affirmative(text)
         self.history.append(Message(role="user", text=text))
+        self._workflows.on_caller(self.state, text)
 
         self._knowledge = await self._look_up(text, events)
         reply = await self._reason(metrics, events)
@@ -278,6 +281,7 @@ class CallSession:
         llm_settings = self.config.advanced.llm
         tier: ModelTier = llm_settings.model  # type: ignore[assignment]
         for _ in range(self.config.limits.max_tool_iterations_per_turn + 1):
+            await self._workflows.advance(self._tool_context(), events)
             request = LLMRequest(
                 system=build_system_prompt(
                     self.config,
@@ -290,7 +294,7 @@ class CallSession:
                 tier=tier,
                 effort=llm_settings.effort,
                 max_output_tokens=llm_settings.max_output_tokens,
-                tools=self.tools,
+                tools=self._offered_tools(),
             )
             response = await self._complete(request, metrics, events)
             if response is None:
@@ -343,12 +347,14 @@ class CallSession:
             return response
         return None
 
-    async def _run_tools(
-        self, response: LLMResponse, metrics: TurnMetrics, events: list[dict[str, Any]]
-    ) -> list[ToolResult]:
-        # Sequential on purpose: tools may read and change call state.
-        results: list[ToolResult] = []
-        ctx = ToolContext(
+    def _offered_tools(self) -> tuple[Any, ...]:
+        reserved = self._workflows.reserved_tool(self.state)
+        if reserved is None:
+            return tuple(self.tools)
+        return tuple(t for t in self.tools if t.name != reserved)
+
+    def _tool_context(self) -> ToolContext:
+        return ToolContext(
             organization_id=self.identity.organization_id,
             agent_id=self.identity.agent_id,
             agent_version_id=self.identity.agent_version_id,
@@ -357,6 +363,13 @@ class CallSession:
             state=self.state,
             services=self._services,
         )
+
+    async def _run_tools(
+        self, response: LLMResponse, metrics: TurnMetrics, events: list[dict[str, Any]]
+    ) -> list[ToolResult]:
+        # Sequential on purpose: tools may read and change call state.
+        results: list[ToolResult] = []
+        ctx = self._tool_context()
         for call in response.tool_calls:
             t0 = time.perf_counter()
             outcome = await self._gateway.execute(ctx, call, self._counters)
@@ -393,6 +406,14 @@ class CallSession:
             say = to_speech(reply) or SAY_DIDNT_CATCH
             if reply.strip():
                 self.state.consecutive_failures = 0
+            readback = self._workflows.readback_due(self.state) or self._workflows.done_due(
+                self.state, events
+            )
+            if readback is not None:
+                say = to_speech(readback)
+                if self.history and self.history[-1].role == "assistant":
+                    self.history[-1] = Message(role="assistant", text=say)
+                events.append({"type": "workflow_readback"})
 
         action = TurnAction.CONTINUE
         handoff = None

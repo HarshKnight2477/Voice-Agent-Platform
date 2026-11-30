@@ -3084,6 +3084,14 @@
       "maxItems": 10,
       "title": "Knowledge Base Ids"
      },
+     "workflows": {
+      "items": {
+       "$ref": "#/components/schemas/Workflow"
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Workflows"
+     },
      "advanced": {
       "$ref": "#/components/schemas/Advanced"
      }
@@ -6173,6 +6181,129 @@
     "type": "object",
     "title": "VoiceSettings",
     "description": "Provider-neutral voice choice. Validated against real provider catalogs in Phase 3."
+   },
+   "Workflow": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "maxLength": 40,
+      "title": "Key"
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "triggers": {
+      "items": {
+       "type": "string",
+       "maxLength": 60,
+       "minLength": 2
+      },
+      "type": "array",
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Triggers"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/WorkflowStep"
+      },
+      "type": "array",
+      "maxItems": 12,
+      "minItems": 1,
+      "title": "Steps"
+     },
+     "action": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/WorkflowAction"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "done_message": {
+      "type": "string",
+      "maxLength": 300,
+      "title": "Done Message",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "name",
+     "triggers",
+     "steps"
+    ],
+    "title": "Workflow",
+    "description": "A step-by-step flow the agent follows exactly (e.g. take a booking): code decides\nthe order of questions, checks the answers, and only runs the action after the caller\nconfirms. The model handles the conversation around it."
+   },
+   "WorkflowAction": {
+    "properties": {
+     "tool": {
+      "type": "string",
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Tool"
+     },
+     "arguments": {
+      "additionalProperties": {
+       "type": "string",
+       "maxLength": 300
+      },
+      "type": "object",
+      "maxProperties": 12,
+      "title": "Arguments"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "tool"
+    ],
+    "title": "WorkflowAction",
+    "description": "What happens once every detail is collected and the caller has confirmed."
+   },
+   "WorkflowStep": {
+    "properties": {
+     "slot": {
+      "type": "string",
+      "maxLength": 40,
+      "title": "Slot"
+     },
+     "question": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Question"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "text",
+       "name",
+       "phone",
+       "date",
+       "time",
+       "number"
+      ],
+      "title": "Kind",
+      "default": "text"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "slot",
+     "question"
+    ],
+    "title": "WorkflowStep",
+    "description": "Collect one detail from the caller, in order."
    }
   }
  }
