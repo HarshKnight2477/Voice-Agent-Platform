@@ -63,3 +63,11 @@ Calls from a real phone need the SIP port reachable from the internet: set `SIP_
 Create a knowledge base (`POST /api/v1/knowledge-bases`), add documents (upload a PDF/Word/text/CSV/HTML file, a web page URL, or pasted text), and put the knowledge base id in the agent's `knowledge_base_ids`. Documents are processed in the background; `POST /api/v1/knowledge-bases/{id}/search` shows what the agent would find and `POST /api/v1/knowledge/test` shows what it would say.
 
 For the real (free, multilingual) search model run `ollama pull bge-m3` and set `EMBEDDING_PROVIDER=ollama`; `EMBEDDING_PROVIDER=hashing` works with no download. `uv run python scripts/e2e_knowledge_call.py` tests it over a real SIP call.
+
+## Web app (agent builder)
+
+```powershell
+cd web; pnpm install; pnpm dev        # http://localhost:3000 (needs the API on :8000)
+pnpm test; pnpm test:e2e              # component tests; browser tests (uses installed Edge)
+pnpm api:types                        # regenerate the typed API client after backend changes
+```
