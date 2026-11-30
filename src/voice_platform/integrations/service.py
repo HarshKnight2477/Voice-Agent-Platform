@@ -59,8 +59,13 @@ async def connect(
     display_name: str | None,
     secrets: dict[str, Any],
     settings: dict[str, Any],
+    oauth: bool = False,
 ) -> Integration:
     info = _provider(provider)
+    if info.auth == "oauth2" and not oauth:
+        raise IntegrationSetupError(
+            "use_sign_in", f"Connect {info.name} by signing in with the provider.", 422
+        )
     secret_obj = _validate(info.secrets_model, secrets, "Credentials")
     settings_obj = _validate(info.settings_model, settings, "Setting")
     if info.single:

@@ -89,6 +89,9 @@ class Booking(TimestampMixin, Base):
     call_id: Mapped[str | None] = mapped_column(String(64))
     idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The matching event in a connected calendar (e.g. Google Calendar), if any.
+    external_id: Mapped[str | None] = mapped_column(String(255))
+    external_provider: Mapped[str | None] = mapped_column(String(40))
 
 
 class OutboundMessage(Base):

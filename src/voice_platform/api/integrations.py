@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -14,9 +15,10 @@ from voice_platform.api.dependencies import AppSettings, AuthContext, Meta, Sess
 from voice_platform.api.errors import AppError
 from voice_platform.audit.models import AuditLog
 from voice_platform.infrastructure.database import tenant_transaction
-from voice_platform.integrations import service
+from voice_platform.integrations import google_calendar, service
 from voice_platform.integrations.catalog import PROVIDERS
 from voice_platform.integrations.models import Booking, Integration, OutboundMessage
+from voice_platform.integrations.ports import IntegrationError
 from voice_platform.shared.crypto import SecretBox
 from voice_platform.tenancy.permissions import Permission
 
@@ -211,14 +213,109 @@ async def disconnect_integration(
     integration_id: uuid.UUID,
     sm: SessionMaker,
     meta: Meta,
+    settings: AppSettings,
     ctx: AuthContext = require(Permission.INTEGRATIONS_MANAGE),
 ) -> None:
+    box = SecretBox.from_settings(settings)
+    token: str | None = None
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         try:
+            row = await service.get(s, integration_id)
+            if row.provider == "google_calendar" and row.credentials_encrypted:
+                token = service.secrets_of(box, row).get("refresh_token")
             await service.disconnect(s, integration_id)
         except service.IntegrationSetupError as exc:
             raise _err(exc) from None
         s.add(_audit(ctx, meta, "integration.disconnected", integration_id, {}))
+    if token:
+        await google_calendar.revoke(token)
+
+
+# ---------------------------------------------------------------- Google sign-in
+
+
+def _google_redirect(settings: Any) -> str:
+    return str(settings.public_app_url).rstrip("/") + "/api/v1/integrations/oauth/google/callback"
+
+
+class AuthorizeOut(BaseModel):
+    authorize_url: str
+
+
+@router.post("/integrations/google_calendar/authorize")
+async def google_authorize(
+    settings: AppSettings, ctx: AuthContext = require(Permission.INTEGRATIONS_MANAGE)
+) -> AuthorizeOut:
+    if not settings.google_oauth_client_id:
+        raise AppError(409, "not_configured", "Google sign-in isn't set up on this platform yet.")
+    return AuthorizeOut(
+        authorize_url=google_calendar.start_authorization(
+            SecretBox.from_settings(settings),
+            client_id=settings.google_oauth_client_id,
+            redirect_uri=_google_redirect(settings),
+            organization_id=ctx.organization_id,
+            user_id=ctx.user_id,
+        )
+    )
+
+
+@router.get("/integrations/oauth/google/callback", include_in_schema=False)
+async def google_callback(
+    sm: SessionMaker,
+    meta: Meta,
+    settings: AppSettings,
+    code: str | None = None,
+    state: str = "",
+    error: str | None = None,
+    ctx: AuthContext = require(Permission.INTEGRATIONS_MANAGE),
+) -> RedirectResponse:
+    """Google sends the browser back here. The encrypted state must match the signed-in
+    business and user, so a callback can't attach a calendar to someone else's account."""
+    back = settings.public_app_url.rstrip("/") + "/integrations"
+    box = SecretBox.from_settings(settings)
+    try:
+        st = google_calendar.read_state(box, state)
+    except IntegrationError:
+        return RedirectResponse(back + "?error=invalid_state", status_code=303)
+    if st.organization_id != ctx.organization_id or st.user_id != ctx.user_id:
+        return RedirectResponse(back + "?error=invalid_state", status_code=303)
+    if error or not code:
+        return RedirectResponse(back + "?error=declined", status_code=303)
+    secret = settings.google_oauth_client_secret
+    try:
+        tokens = await google_calendar.exchange_code(
+            client_id=settings.google_oauth_client_id,
+            client_secret=secret.get_secret_value() if secret else "",
+            redirect_uri=_google_redirect(settings),
+            code=code,
+            code_verifier=st.code_verifier,
+        )
+    except IntegrationError:
+        return RedirectResponse(back + "?error=google_refused", status_code=303)
+    async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        existing = await s.scalar(
+            select(Integration).where(
+                Integration.provider == "google_calendar", Integration.deleted_at.is_(None)
+            )
+        )
+        if existing is not None:  # reconnect: replace the tokens
+            existing.credentials_encrypted = box.encrypt(tokens.model_dump_json())
+            existing.status, existing.last_error = "active", None
+            row_id = existing.id
+        else:
+            row = await service.connect(
+                s,
+                box,
+                org_id=ctx.organization_id,
+                provider="google_calendar",
+                display_name=None,
+                secrets=tokens.model_dump(),
+                settings={},
+                oauth=True,
+            )
+            row_id = row.id
+        s.add(_audit(ctx, meta, "integration.connected", row_id, {"provider": "google_calendar"}))
+    return RedirectResponse(back + "?connected=google_calendar", status_code=303)
 
 
 # ---------------------------------------------------------------- bookings and messages

@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from voice_platform.integrations.custom_api import CustomApiSecrets, CustomApiSettings
+from voice_platform.integrations.google_calendar import GoogleSecrets, GoogleSettings
 
 Capability = Literal["scheduling", "sms", "email", "custom_tools", "mcp_tools"]
 AuthType = Literal["none", "api_key", "oauth2", "credentials"]
@@ -104,6 +105,16 @@ PROVIDERS: dict[str, ProviderInfo] = {
             "none",
             NoSecrets,
             NativeCalendarSettings,
+        ),
+        ProviderInfo(
+            "google_calendar",
+            "Google Calendar",
+            "Use your Google Calendar: the agent only offers times you're free, and every "
+            "booking appears in your calendar. Connect by signing in with Google.",
+            ("scheduling",),
+            "oauth2",
+            GoogleSecrets,
+            GoogleSettings,
         ),
         ProviderInfo(
             "local_outbox",

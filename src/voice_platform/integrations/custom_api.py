@@ -116,9 +116,7 @@ def _input_model(action: CustomAction) -> type[BaseModel]:
         fields[p.name] = (
             (kind, Field(**extra)) if p.required else (kind | None, Field(None, **extra))
         )
-    return create_model(
-        f"Custom_{action.name}", __config__=ConfigDict(extra="forbid"), **fields
-    )
+    return create_model(f"Custom_{action.name}", __config__=ConfigDict(extra="forbid"), **fields)
 
 
 def build_tools(

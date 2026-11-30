@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     # How similar a passage must be to the question to be used (cosine, 0..1). Empty =
     # the default for the embedding provider. Tune with the knowledge test endpoint.
     knowledge_min_similarity: float | None = None
+    # Google Calendar sign-in (create an OAuth client in Google Cloud; redirect URI:
+    # <PUBLIC_APP_URL>/api/v1/integrations/oauth/google/callback). Empty = not offered.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: SecretStr | None = None
 
     @property
     def effective_min_similarity(self) -> float:

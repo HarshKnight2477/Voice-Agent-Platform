@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -16,9 +17,15 @@ from voice_platform.integrations.custom_api import (
     CustomApiSettings,
     build_tools,
 )
+from voice_platform.integrations.google_calendar import (
+    GoogleCalendarClient,
+    GoogleCalendarScheduling,
+    GoogleSecrets,
+)
 from voice_platform.integrations.models import Integration
 from voice_platform.integrations.native_calendar import CalendarSettings, NativeCalendar
 from voice_platform.integrations.ports import SchedulingProvider
+from voice_platform.shared.config import Settings
 from voice_platform.shared.crypto import SecretBox
 from voice_platform.tools.base import ToolDefinition
 
@@ -62,11 +69,57 @@ async def scheduling_for(
     organization_id: uuid.UUID,
     config: AgentConfig,
     integrations: list[Integration] | None = None,
+    *,
+    app: Settings | None = None,
+    box: SecretBox | None = None,
 ) -> SchedulingProvider:
     found = (
         integrations if integrations is not None else await active_integrations(sm, organization_id)
     )
     native = next((i for i in found if i.provider == NATIVE_CALENDAR), None)
-    # (Connected calendars, e.g. Google Calendar, are chosen here once available.)
-    settings = CalendarSettings.from_dict(native.settings if native else None)
-    return NativeCalendar(sm, organization_id, config, settings)
+    calendar = NativeCalendar(
+        sm, organization_id, config, CalendarSettings.from_dict(native.settings if native else None)
+    )
+    google = next((i for i in found if i.provider == "google_calendar"), None)
+    if google is None or app is None or box is None or not app.google_oauth_client_id:
+        return calendar
+    secret = app.google_oauth_client_secret
+    return GoogleCalendarScheduling(
+        calendar,
+        GoogleCalendarClient(
+            client_id=app.google_oauth_client_id,
+            client_secret=secret.get_secret_value() if secret else "",
+            tokens=GoogleSecrets.model_validate(
+                json.loads(box.decrypt(google.credentials_encrypted or ""))
+            ),
+            calendar_id=str(google.settings.get("calendar_id", "primary")),
+            save_tokens=_saver(sm, box, organization_id, google.id),
+            mark_reauth=_reauth(sm, organization_id, google.id),
+        ),
+        sm,
+        organization_id,
+        config.business.name,
+    )
+
+
+def _saver(
+    sm: async_sessionmaker[AsyncSession], box: SecretBox, org: uuid.UUID, integration_id: uuid.UUID
+) -> Any:
+    async def save(tokens: GoogleSecrets) -> None:
+        async with tenant_transaction(sm, org_id=org, user_id=None) as s:
+            row = await s.get(Integration, integration_id, with_for_update=True)
+            if row is not None:
+                row.credentials_encrypted = box.encrypt(tokens.model_dump_json())
+
+    return save
+
+
+def _reauth(sm: async_sessionmaker[AsyncSession], org: uuid.UUID, integration_id: uuid.UUID) -> Any:
+    async def mark(reason: str) -> None:
+        async with tenant_transaction(sm, org_id=org, user_id=None) as s:
+            row = await s.get(Integration, integration_id, with_for_update=True)
+            if row is not None:
+                row.status = "needs_reauth"
+                row.last_error = reason[:300]
+
+    return mark

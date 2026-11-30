@@ -296,7 +296,12 @@ async def entrypoint(ctx: JobContext) -> None:
         services={
             "message_sink": recorder,
             "scheduling": await scheduling_for(
-                sm, loaded.organization_id, loaded.config, integrations
+                sm,
+                loaded.organization_id,
+                loaded.config,
+                integrations,
+                app=settings,
+                box=SecretBox.from_settings(settings),
             ),
             "messaging": messaging_for(
                 sm, SecretBox.from_settings(settings), loaded.organization_id, integrations
