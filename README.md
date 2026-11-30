@@ -51,6 +51,8 @@ Businesses keep their phone provider (Vobiz, Plivo, Exotel, an office phone syst
 3. In the provider's dashboard, send calls for that number to this platform's SIP address (`sip:<number>@<your SIP host>:5060`) with the same username/password. To use an existing mobile or landline number, set call forwarding on it to the provider's number.
 
 `uv run python scripts/e2e_phone_call.py` places a real SIP call into a local agent and checks the answer (no carrier needed).
+
+**Call your agent from a softphone on this PC (free):** run `uv run python scripts/demo_softphone_setup.py`, install [MicroSIP](https://www.microsip.org/downloads) (`winget install MicroSIP.MicroSIP`), add an account with **SIP Server empty**, Username `demo`, Domain `127.0.0.1` (the local SIP service doesn't accept registrations, so leaving the server empty stops MicroSIP from trying), then dial `+919800000001`.
 `uv run python scripts/e2e_phone_features.py` tests outgoing calls, transfers and recordings the same way (start the recorder first: `docker compose --profile recording up -d`).
 
 To let an agent place calls, give the carrier an `outbound_address` (the provider's SIP host). Then `POST /api/v1/calls/outbound` with the number to call from, who to call and `consent_confirmed: true`. Calls are only placed between 09:00 and 21:00 in the business's time zone. Calls are recorded only when the agent's recording notice is set, so callers always hear it first.
