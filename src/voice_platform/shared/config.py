@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     redis_url: RedisDsn
 
     app_secret_key: SecretStr
+    # Encrypts stored secrets (carrier passwords, integration tokens). Comma-separated Fernet
+    # keys, newest first, to allow rotation.
+    credentials_master_key: SecretStr | None = None
 
     # Where the dashboard lives; used to build links in account emails.
     public_app_url: str = "http://127.0.0.1:3000"
@@ -90,6 +93,8 @@ class Settings(BaseSettings):
         if self.app_env in (Environment.STAGING, Environment.PRODUCTION):
             if len(self.app_secret_key.get_secret_value()) < 32:
                 raise ValueError("APP_SECRET_KEY must be at least 32 characters outside local/test")
+            if not self.credentials_master_key:
+                raise ValueError("CREDENTIALS_MASTER_KEY must be set outside local/test")
             if self.livekit_api_key == "devkey":
                 raise ValueError(
                     "LIVEKIT_API_KEY must not be the development key outside local/test"

@@ -38,3 +38,14 @@ def build_tts(settings: Settings, config: AgentConfig) -> Any:
         api_key="not-needed",
         response_format="pcm",  # raw 24 kHz PCM: playback can start before synthesis ends
     )
+
+
+def build_fallback_tts(settings: Settings) -> Any:
+    """For the few words said when a call can't be connected to an agent."""
+    return openai.TTS(
+        model="kokoro",
+        voice=settings.local_tts_voice,
+        base_url=settings.local_tts_url,
+        api_key="not-needed",
+        response_format="pcm",
+    )

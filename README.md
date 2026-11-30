@@ -41,3 +41,14 @@ uv run python scripts/browser_test_call.py --business "Joe's Diner"       # term
 
 Press **Start call**, allow the microphone, and talk. The transcript prints in terminal 3 when you hang up.
 `uv run python scripts/e2e_voice_call.py` runs the same call automatically with a simulated caller.
+
+## Connect a phone number (bring your own carrier)
+
+Businesses keep their phone provider (Vobiz, Plivo, Exotel, an office phone system) and point a number at their agent:
+
+1. `POST /api/v1/carriers` with the SIP username/password (or IP addresses) the provider will use to send calls.
+2. `POST /api/v1/phone-numbers` with the number in international format (`+91 98000 00001`) and the agent to answer it. The agent must be **published**.
+3. In the provider's dashboard, send calls for that number to this platform's SIP address (`sip:<number>@<your SIP host>:5060`) with the same username/password. To use an existing mobile or landline number, set call forwarding on it to the provider's number.
+
+`uv run python scripts/e2e_phone_call.py` places a real SIP call into a local agent and checks the answer (no carrier needed).
+Calls from a real phone need the SIP port reachable from the internet: set `SIP_BIND_IP=0.0.0.0` and `SIP_PUBLIC_IP` to your public IP (with ports 5060 and 10000–10049/UDP forwarded), or use LiveKit Cloud.

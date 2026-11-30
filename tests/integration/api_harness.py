@@ -17,8 +17,11 @@ from voice_platform.api.main import build_routes, install_middleware
 from voice_platform.identity.email import AccountEmail
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.shared.config import Environment, Settings, get_settings
+from voice_platform.shared.crypto import generate_key
+from voice_platform.telephony.ports import TelephonyProvider
 
 PASSWORD = "a-long-test-password-1"
+TEST_MASTER_KEY = generate_key()
 
 
 @dataclass
@@ -53,7 +56,9 @@ class Harness:
 
 
 async def make_harness(
-    app_sessions: async_sessionmaker[AsyncSession], **overrides: object
+    app_sessions: async_sessionmaker[AsyncSession],
+    telephony: TelephonyProvider | None = None,
+    **overrides: object,
 ) -> AsyncIterator[Harness]:
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
@@ -64,6 +69,7 @@ async def make_harness(
         cookie_secure=False,
         public_app_url="http://dashboard.test",
         api_rate_limit_per_minute=10_000,
+        credentials_master_key=SecretStr(TEST_MASTER_KEY),
     ).model_copy(update=overrides)
     app = FastAPI()
     install_middleware(app, settings)
@@ -72,7 +78,7 @@ async def make_harness(
     app.state.sessionmaker = app_sessions
     app.state.email_sender = mailer
     app.state.rate_limiter = limiter
-    app.state.telephony = LiveKitProvider(settings)
+    app.state.telephony = telephony or LiveKitProvider(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield Harness(client, mailer, limiter, app_sessions)

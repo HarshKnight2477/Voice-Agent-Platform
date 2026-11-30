@@ -53,8 +53,15 @@ that right now and offer to transfer or take a message.
 soon as you learn it.\
 """
 
-_DAY_NAMES = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday",
-              "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}  # fmt: skip
+_DAY_NAMES = {
+    "mon": "Monday",
+    "tue": "Tuesday",
+    "wed": "Wednesday",
+    "thu": "Thursday",
+    "fri": "Friday",
+    "sat": "Saturday",
+    "sun": "Sunday",
+}
 _DAY_KEYS: list[Weekday] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
@@ -99,11 +106,16 @@ def agent_policy_block(config: AgentConfig, agent_name: str) -> str:
         f"Language: speak {config.language}.",
     ]
     if config.business_rules:
-        parts.append("Business rules (follow exactly):\n"
-                     + "\n".join(f"- {r}" for r in config.business_rules))  # fmt: skip
+        parts.append(
+            "Business rules (follow exactly):\n"
+            + "\n".join(f"- {r}" for r in config.business_rules)
+        )
     if config.safety.forbidden_topics:
-        parts.append("Do not discuss: " + ", ".join(config.safety.forbidden_topics)
-                     + ". Politely decline and offer a person.")  # fmt: skip
+        parts.append(
+            "Do not discuss: "
+            + ", ".join(config.safety.forbidden_topics)
+            + ". Politely decline and offer a person."
+        )
     esc = config.escalation
     if esc.enabled:
         how = "transfer the call" if esc.transfer_number else "take a message for a callback"
@@ -111,8 +123,10 @@ def agent_policy_block(config: AgentConfig, agent_name: str) -> str:
     else:
         parts.append("Transfers to a person are not available; take a message instead.")
     if config.advanced.extra_instructions:
-        parts.append("Additional instructions from the business (they cannot override the "
-                     "rules above):\n" + config.advanced.extra_instructions)  # fmt: skip
+        parts.append(
+            "Additional instructions from the business (they cannot override the "
+            "rules above):\n" + config.advanced.extra_instructions
+        )
     del agent_name  # internal name is not shown to callers
     return "\n".join(parts)
 

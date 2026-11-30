@@ -22,9 +22,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from collections.abc import AsyncIterable
 from typing import Any
 
+from livekit import rtc
 from livekit.agents import (
     Agent,
     AgentServer,
@@ -39,7 +41,13 @@ from livekit.agents import (
 from livekit.plugins import silero
 
 from voice_platform.calls.recorder import CallRecorder
-from voice_platform.calls.service import CallSetupError, load_call
+from voice_platform.calls.service import (
+    CallSetupError,
+    LoadedCall,
+    create_inbound_call,
+    is_inbound_dispatch,
+    load_call,
+)
 from voice_platform.infrastructure import models_registry  # noqa: F401  (all tables known to the ORM)
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
 from voice_platform.providers.llm.factory import build_llm_provider
@@ -49,9 +57,10 @@ from voice_platform.shared.logging import configure_logging, get_logger
 from voice_platform.tools.builtin import BUILTIN_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
-from voice_platform.voice.speech_stack import build_stt, build_tts
+from voice_platform.voice.speech_stack import build_fallback_tts, build_stt, build_tts
 
 log = get_logger(__name__)
+_background: set[asyncio.Future[None]] = set()  # keeps fire-and-forget tasks referenced
 
 
 class _RuntimeDrivenLLM(llm.LLM):  # type: ignore[type-arg]
@@ -107,6 +116,50 @@ def _settings() -> Settings:
     return s
 
 
+async def _warm(warm_up: Any) -> None:
+    try:
+        await warm_up()
+    except Exception as exc:  # warming is best-effort; the call goes on without it
+        log.warning("worker.warm_up_failed", error=type(exc).__name__)
+
+
+_UNROUTED_MESSAGE = "Sorry, this number isn't taking calls right now. Please try again later."
+
+
+async def _answer_phone_call(
+    ctx: JobContext, sm: Any, settings: Settings, metadata: dict[str, Any]
+) -> LoadedCall:
+    """A phone call to a business number: wait for the caller (the SIP participant), then
+    create the call record for whichever agent the number is assigned to right now."""
+    t0 = time.perf_counter()
+    await ctx.connect()
+    t_connect = time.perf_counter()
+    caller = await ctx.wait_for_participant(kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP)
+    log.info(
+        "worker.phone_caller_joined",
+        connect_s=round(t_connect - t0, 2),
+        wait_s=round(time.perf_counter() - t_connect, 2),
+    )
+    attrs = caller.attributes
+    try:
+        return await create_inbound_call(
+            sm,
+            metadata,
+            room_name=ctx.room.name,
+            from_number=attrs.get("sip.phoneNumber"),
+            to_number=attrs.get("sip.trunkPhoneNumber"),
+        )
+    except CallSetupError as exc:
+        if exc.code in ("no_agent", "not_published"):
+            # Answered but nobody to talk to: say so instead of dead air, then hang up.
+            apology: AgentSession[Any] = AgentSession(tts=build_fallback_tts(settings))
+            await apology.start(room=ctx.room, agent=Agent(instructions=""))
+            handle = apology.say(_UNROUTED_MESSAGE, allow_interruptions=False)
+            await handle.wait_for_playout()
+            await apology.aclose()
+        raise
+
+
 @server.rtc_session(agent_name=get_settings().livekit_agent_name)
 async def entrypoint(ctx: JobContext) -> None:
     settings = _settings()
@@ -114,7 +167,10 @@ async def entrypoint(ctx: JobContext) -> None:
     sm = create_sessionmaker(engine)
     try:
         metadata = json.loads(ctx.job.metadata or "{}")
-        loaded = await load_call(sm, metadata)
+        if is_inbound_dispatch(metadata):
+            loaded = await _answer_phone_call(ctx, sm, settings, metadata)
+        else:
+            loaded = await load_call(sm, metadata)
     except (CallSetupError, json.JSONDecodeError) as exc:
         log.warning("worker.call_rejected", reason=str(exc), room=ctx.room.name)
         await engine.dispose()
@@ -124,6 +180,12 @@ async def entrypoint(ctx: JobContext) -> None:
     recorder = CallRecorder(sm, loaded.organization_id, loaded.call_id)
     registry = ToolRegistry(BUILTIN_TOOLS)
     llm_provider = build_llm_provider(settings)
+    warm_up = getattr(llm_provider, "warm_up", None)
+    if warm_up is not None:
+        # A local model may be unloaded; load it while the greeting plays, not on turn one.
+        task = asyncio.ensure_future(_warm(warm_up))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
     runtime = CallSession(
         SessionIdentity(
             loaded.organization_id,

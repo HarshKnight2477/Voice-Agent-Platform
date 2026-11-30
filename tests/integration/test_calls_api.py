@@ -18,11 +18,19 @@ from voice_platform.calls.service import CallSetupError, load_call
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.runtime.llm import Usage
 from voice_platform.runtime.session import TurnMetrics, TurnResult
-from voice_platform.shared.config import get_settings
+from voice_platform.shared.config import Settings, get_settings
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import Outcome, ToolExecutionRecord
 
 pytestmark = pytest.mark.integration
+
+
+def _verifier() -> lkapi.TokenVerifier:
+    # The harness builds its settings without .env, so tokens are signed with the defaults.
+    f = Settings.model_fields
+    return lkapi.TokenVerifier(
+        f["livekit_api_key"].default, f["livekit_api_secret"].default.get_secret_value()
+    )
 
 
 async def agent_with_version(h: Harness, version: bool = True) -> tuple[dict[str, str], str]:
@@ -53,7 +61,7 @@ async def test_test_call_token_dispatches_the_agent_with_ids_only(harness: Harne
     body = r.json()
     assert body["room"] == f"call-{uuid.UUID(body['call_id']).hex}"
 
-    claims = lkapi.TokenVerifier("devkey", "secret").verify(body["token"])
+    claims = _verifier().verify(body["token"])
     assert claims.video.room == body["room"] and claims.video.room_join
     dispatch = claims.room_config.agents[0]
     assert dispatch.agent_name == "voice-agent"
@@ -69,7 +77,7 @@ async def _start_call(h: Harness) -> tuple[dict[str, str], dict[str, Any]]:
     body = (
         await h.client.post(f"/api/v1/agents/{agent_id}/test-calls", json={}, headers=headers)
     ).json()
-    claims = lkapi.TokenVerifier("devkey", "secret").verify(body["token"])
+    claims = _verifier().verify(body["token"])
     return headers, json.loads(claims.room_config.agents[0].metadata)
 
 

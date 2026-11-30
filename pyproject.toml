@@ -21,6 +21,7 @@ dependencies = [
     "livekit-api>=1.0",
     "httpx>=0.28",
     "livekit-agents[openai,silero]~=1.8",
+    "cryptography>=44",
 ]
 
 [dependency-groups]

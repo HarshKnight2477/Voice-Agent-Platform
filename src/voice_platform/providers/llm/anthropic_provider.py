@@ -82,10 +82,14 @@ def _to_api_messages(messages: tuple[Message, ...]) -> list[dict[str, Any]]:
             if m.tool_results:
                 # All results for one assistant turn go back in a single user message.
                 content: list[dict[str, Any]] = [
-                    {"type": "tool_result", "tool_use_id": r.call_id, "content": r.content,
-                     "is_error": r.is_error}
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": r.call_id,
+                        "content": r.content,
+                        "is_error": r.is_error,
+                    }
                     for r in m.tool_results
-                ]  # fmt: skip
+                ]
                 if m.text:
                     content.append({"type": "text", "text": m.text})
                 out.append({"role": "user", "content": content})
@@ -138,16 +142,24 @@ class AnthropicLLMProvider:
                 resp = await self._client.beta.messages.create(**params)
             else:
                 resp = await self._client.messages.create(**params)
-        except (anthropic.APITimeoutError, anthropic.APIConnectionError,
-                anthropic.RateLimitError, anthropic.InternalServerError) as exc:  # fmt: skip
+        except (
+            anthropic.APITimeoutError,
+            anthropic.APIConnectionError,
+            anthropic.RateLimitError,
+            anthropic.InternalServerError,
+        ) as exc:
             log.warning("llm.unavailable", provider=self.name, error=type(exc).__name__)
             raise LLMUnavailableError(type(exc).__name__) from exc
         except anthropic.APIStatusError as exc:
             if exc.status_code >= 500:
                 log.warning("llm.unavailable", provider=self.name, status=exc.status_code)
                 raise LLMUnavailableError(str(exc.status_code)) from exc
-            log.error("llm.request_rejected", provider=self.name, status=exc.status_code,
-                      request_id=getattr(exc, "request_id", None))  # fmt: skip
+            log.error(
+                "llm.request_rejected",
+                provider=self.name,
+                status=exc.status_code,
+                request_id=getattr(exc, "request_id", None),
+            )
             raise LLMRequestError(f"status {exc.status_code}") from exc
         latency_ms = (time.perf_counter() - started) * 1000
         return self._parse(resp, latency_ms)

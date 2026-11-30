@@ -1,0 +1,270 @@
+"""Carriers and phone numbers: add, list, route to an agent, remove.
+
+Database rows are the source of truth for routing (number -> organization -> agent ->
+published version). The media server only learns "calls for this number go to the agent
+worker, with this phone_number_id"; which agent answers is decided at call time, so
+reassigning a number is a database update, not a media-server change.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from voice_platform.agents.models import Agent
+from voice_platform.infrastructure.database import tenant_transaction
+from voice_platform.shared.crypto import SecretBox
+from voice_platform.shared.logging import get_logger
+from voice_platform.telephony.models import Carrier, PhoneNumber
+from voice_platform.telephony.ports import (
+    InboundNumberSpec,
+    InboundRouting,
+    TelephonyError,
+    TelephonyProvider,
+)
+
+log = get_logger(__name__)
+
+E164 = re.compile(r"^\+[1-9]\d{6,14}$")
+_CIDR = re.compile(r"^(\d{1,3}\.){3}\d{1,3}(/\d{1,2})?$")
+
+
+class TelephonySetupError(Exception):
+    def __init__(self, code: str, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+
+def normalize_e164(raw: str) -> str:
+    """Accepts '+91 98000 00000', '+91-98000-00000', etc. Requires the country code."""
+    digits = re.sub(r"[\s\-().]", "", raw)
+    if not E164.match(digits):
+        raise TelephonySetupError(
+            "invalid_number", "Use the full international format, for example +919800000000.", 422
+        )
+    return digits
+
+
+def validate_addresses(addresses: list[str]) -> list[str]:
+    for a in addresses:
+        if not _CIDR.match(a):
+            raise TelephonySetupError(
+                "invalid_address", f"'{a}' is not an IP address or CIDR block.", 422
+            )
+    return addresses
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def create_carrier(
+    s: AsyncSession,
+    box: SecretBox,
+    *,
+    org_id: uuid.UUID,
+    name: str,
+    provider: str,
+    auth_username: str | None,
+    auth_password: str | None,
+    allowed_addresses: list[str],
+) -> Carrier:
+    if not (auth_username and auth_password) and not allowed_addresses:
+        raise TelephonySetupError(
+            "carrier_unsecured",
+            "Add a SIP username and password, or the carrier's IP addresses, so only your "
+            "carrier can send calls to your agent.",
+            422,
+        )
+    carrier = Carrier(
+        organization_id=org_id,
+        name=name,
+        provider=provider,
+        auth_username=auth_username,
+        auth_password_encrypted=box.encrypt(auth_password) if auth_password else None,
+        allowed_addresses=validate_addresses(allowed_addresses),
+    )
+    s.add(carrier)
+    await s.flush()
+    await s.refresh(carrier)
+    return carrier
+
+
+def _spec(number: PhoneNumber, carrier: Carrier, box: SecretBox) -> InboundNumberSpec:
+    return InboundNumberSpec(
+        e164=number.e164,
+        name=f"org-{number.organization_id.hex[:8]}-{number.id.hex[:8]}",  # no business names
+        dispatch_metadata={
+            "phone_number_id": str(number.id),
+            "organization_id": str(number.organization_id),
+        },
+        auth_username=carrier.auth_username,
+        auth_password=box.decrypt(carrier.auth_password_encrypted)
+        if carrier.auth_password_encrypted
+        else None,
+        allowed_addresses=list(carrier.allowed_addresses or []),
+    )
+
+
+async def add_number(
+    sm: async_sessionmaker[AsyncSession],
+    telephony: TelephonyProvider,
+    box: SecretBox,
+    *,
+    org_id: uuid.UUID,
+    user_id: uuid.UUID,
+    carrier_id: uuid.UUID,
+    e164: str,
+    label: str,
+    agent_id: uuid.UUID | None,
+) -> PhoneNumber:
+    e164 = normalize_e164(e164)
+    # 1. Record it (status provisioning) so a failure part-way is visible and retryable.
+    try:
+        async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
+            carrier = await s.scalar(
+                select(Carrier).where(Carrier.id == carrier_id, Carrier.deleted_at.is_(None))
+            )
+            if carrier is None:
+                raise TelephonySetupError("not_found", "Carrier not found.", 404)
+            if agent_id is not None:
+                await _require_agent(s, agent_id)
+            number = PhoneNumber(
+                organization_id=org_id,
+                carrier_id=carrier_id,
+                e164=e164,
+                label=label,
+                agent_id=agent_id,
+            )
+            s.add(number)
+            await s.flush()
+            await s.refresh(number)
+            spec = _spec(number, carrier, box)
+    except IntegrityError:
+        raise TelephonySetupError(
+            "number_in_use", "That number is already connected on this platform.", 409
+        ) from None
+    # 2. Tell the media server, outside the database transaction.
+    return await _provision(sm, telephony, org_id, user_id, number.id, spec, existing=None)
+
+
+async def _provision(
+    sm: async_sessionmaker[AsyncSession],
+    telephony: TelephonyProvider,
+    org_id: uuid.UUID,
+    user_id: uuid.UUID,
+    number_id: uuid.UUID,
+    spec: InboundNumberSpec,
+    existing: InboundRouting | None,
+) -> PhoneNumber:
+    routing: InboundRouting | None = existing
+    error: str | None = None
+    try:
+        routing = await telephony.provision_inbound_number(spec, existing)
+    except TelephonyError as exc:
+        error = str(exc)
+        log.error("telephony.provision_failed", phone_number_id=str(number_id), error=error)
+    async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
+        number = await s.get(PhoneNumber, number_id, with_for_update=True)
+        assert number is not None
+        if routing is not None:
+            number.livekit_trunk_id = routing.trunk_id
+            number.livekit_dispatch_rule_id = routing.dispatch_rule_id
+        number.status = "error" if error else "active"
+        number.last_error = error[:300] if error else None
+        await s.flush()
+        await s.refresh(number)
+        return number
+
+
+async def _require_agent(s: AsyncSession, agent_id: uuid.UUID) -> Agent:
+    agent = await s.scalar(select(Agent).where(Agent.id == agent_id, Agent.status == "active"))
+    if agent is None:  # also another organization's agent: RLS hides it
+        raise TelephonySetupError("agent_not_found", "Agent not found.", 404)
+    return agent
+
+
+async def get_number(s: AsyncSession, number_id: uuid.UUID, *, lock: bool = False) -> PhoneNumber:
+    stmt = select(PhoneNumber).where(PhoneNumber.id == number_id, PhoneNumber.deleted_at.is_(None))
+    number = await s.scalar(stmt.with_for_update() if lock else stmt)
+    if number is None:
+        raise TelephonySetupError("not_found", "Phone number not found.", 404)
+    return number
+
+
+async def assign_agent(
+    s: AsyncSession, number_id: uuid.UUID, agent_id: uuid.UUID | None
+) -> PhoneNumber:
+    number = await get_number(s, number_id, lock=True)
+    if agent_id is not None:
+        await _require_agent(s, agent_id)
+    number.agent_id = agent_id
+    await s.flush()
+    await s.refresh(number)
+    return number
+
+
+async def retry_provisioning(
+    sm: async_sessionmaker[AsyncSession],
+    telephony: TelephonyProvider,
+    box: SecretBox,
+    *,
+    org_id: uuid.UUID,
+    user_id: uuid.UUID,
+    number_id: uuid.UUID,
+) -> PhoneNumber:
+    async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
+        number = await s.scalar(
+            select(PhoneNumber).where(PhoneNumber.id == number_id, PhoneNumber.deleted_at.is_(None))
+        )
+        if number is None:
+            raise TelephonySetupError("not_found", "Phone number not found.", 404)
+        carrier = await s.get(Carrier, number.carrier_id)
+        assert carrier is not None
+        spec = _spec(number, carrier, box)
+        existing = (
+            InboundRouting(number.livekit_trunk_id, number.livekit_dispatch_rule_id)
+            if number.livekit_trunk_id and number.livekit_dispatch_rule_id
+            else None
+        )
+    return await _provision(sm, telephony, org_id, user_id, number_id, spec, existing)
+
+
+async def remove_number(
+    sm: async_sessionmaker[AsyncSession],
+    telephony: TelephonyProvider,
+    *,
+    org_id: uuid.UUID,
+    user_id: uuid.UUID,
+    number_id: uuid.UUID,
+) -> None:
+    async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
+        number = await s.scalar(
+            select(PhoneNumber).where(PhoneNumber.id == number_id, PhoneNumber.deleted_at.is_(None))
+        )
+        if number is None:
+            raise TelephonySetupError("not_found", "Phone number not found.", 404)
+        routing = (
+            InboundRouting(number.livekit_trunk_id, number.livekit_dispatch_rule_id)
+            if number.livekit_trunk_id and number.livekit_dispatch_rule_id
+            else None
+        )
+    if routing is not None:
+        try:
+            await telephony.deprovision_inbound_number(routing)
+        except TelephonyError as exc:
+            raise TelephonySetupError(
+                "media_server_error", "Couldn't disconnect the number right now. Try again.", 502
+            ) from exc
+    async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
+        number = await s.get(PhoneNumber, number_id, with_for_update=True)
+        assert number is not None
+        number.deleted_at = _now()
+        number.agent_id = None

@@ -81,8 +81,10 @@ class ConversationState(BaseModel):
             lines.append(f"Caller's current goal: {self.intent}")
         known = {**{f"customer.{k}": v for k, v in self.customer.items()}, **self.slots}
         if known:
-            lines.append("Already known (do not ask again): "
-                         + "; ".join(f"{k}={v}" for k, v in sorted(known.items())))  # fmt: skip
+            lines.append(
+                "Already known (do not ask again): "
+                + "; ".join(f"{k}={v}" for k, v in sorted(known.items()))
+            )
         if self.missing_slots:
             lines.append("Still needed, ask one at a time: " + ", ".join(self.missing_slots))
         if self.pending_confirmation:
@@ -120,16 +122,22 @@ class StateUpdate(BaseModel):
 UPDATE_STATE_TOOL_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "intent": {"type": "string", "description": "Short label for what the caller wants, "
-                   "e.g. 'reservation', 'hours', 'cancel_booking'."},
-        "slots": {"type": "object", "additionalProperties": {"type": "string"},
-                  "description": "Details the caller gave, e.g. {\"party_size\": \"4\", "
-                  "\"date\": \"2026-12-05\"}. Use ISO dates and 24h times."},
+        "intent": {
+            "type": "string",
+            "description": "Short label for what the caller wants, "
+            "e.g. 'reservation', 'hours', 'cancel_booking'.",
+        },
+        "slots": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": 'Details the caller gave, e.g. {"party_size": "4", '
+            '"date": "2026-12-05"}. Use ISO dates and 24h times.',
+        },
         "customer_name": {"type": "string"},
         "caller_wants_human": {"type": "boolean"},
     },
     "additionalProperties": False,
-}  # fmt: skip
+}
 
 
 def apply_update(state: ConversationState, update: StateUpdate) -> list[str]:
