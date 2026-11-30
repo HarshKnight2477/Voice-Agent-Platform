@@ -214,6 +214,17 @@ class NativeCalendar:
             await s.flush()
             return _confirmation(booking)
 
+    async def lookup(self, reference: str) -> BookingConfirmation:
+        async with tenant_transaction(self._sm, org_id=self._org, user_id=None) as s:
+            booking = await s.scalar(
+                select(Booking).where(
+                    Booking.reference == reference.strip().upper(), Booking.status == "confirmed"
+                )
+            )
+        if booking is None:
+            raise IntegrationError("not_found", "No booking with that reference.")
+        return _confirmation(booking)
+
     async def reschedule(
         self, reference: str, customer_name: str, new_start: datetime
     ) -> BookingConfirmation:
@@ -244,4 +255,6 @@ def _confirmation(b: Booking) -> BookingConfirmation:
         ends_at=b.ends_at,
         party_size=b.party_size,
         customer_name=b.customer_name,
+        kind=b.kind,  # type: ignore[arg-type]
+        customer_phone=b.customer_phone,
     )

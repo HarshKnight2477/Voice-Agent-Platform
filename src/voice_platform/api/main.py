@@ -18,6 +18,7 @@ from voice_platform.api import (
     auth,
     calls,
     health,
+    integrations,
     knowledge,
     members,
     organizations,
@@ -57,6 +58,7 @@ def build_routes(app: FastAPI) -> None:
     app.include_router(telephony.router)
     app.include_router(knowledge.router)
     app.include_router(voices.router)
+    app.include_router(integrations.router)
 
 
 def install_middleware(app: FastAPI, settings: Settings) -> None:

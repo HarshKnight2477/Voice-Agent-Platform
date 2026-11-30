@@ -70,6 +70,8 @@ class BookingConfirmation:
     ends_at: datetime
     party_size: int
     customer_name: str
+    kind: BookingKind = "reservation"
+    customer_phone: str | None = None
 
 
 class SchedulingProvider(Protocol):
@@ -80,6 +82,8 @@ class SchedulingProvider(Protocol):
     async def book(self, request: BookingRequest) -> BookingConfirmation: ...
 
     async def cancel(self, reference: str, customer_name: str) -> BookingConfirmation: ...
+
+    async def lookup(self, reference: str) -> BookingConfirmation: ...
 
     async def reschedule(
         self, reference: str, customer_name: str, new_start: datetime

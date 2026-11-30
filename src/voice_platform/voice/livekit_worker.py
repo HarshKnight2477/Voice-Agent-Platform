@@ -51,13 +51,15 @@ from voice_platform.calls.service import (
 )
 from voice_platform.infrastructure import models_registry  # noqa: F401  (all tables known to the ORM)
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
-from voice_platform.integrations.resolve import scheduling_for
+from voice_platform.integrations.resolve import active_integrations, scheduling_for
+from voice_platform.integrations.service import messaging_for
 from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
 from voice_platform.providers.embeddings.factory import build_embedding_provider
 from voice_platform.providers.llm.factory import build_llm_provider
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAction, TurnResult
 from voice_platform.shared.config import Settings, get_settings
+from voice_platform.shared.crypto import SecretBox
 from voice_platform.shared.logging import configure_logging, get_logger
 from voice_platform.telephony.ports import CallNotAnswered, TelephonyError
 from voice_platform.tools.catalog import PLATFORM_TOOLS
@@ -257,6 +259,7 @@ async def entrypoint(ctx: JobContext) -> None:
             "outbound_answered", ring_seconds=round(time.perf_counter() - dial_started, 1)
         )
     registry = ToolRegistry(PLATFORM_TOOLS)
+    integrations = await active_integrations(sm, loaded.organization_id)
     llm_provider = build_llm_provider(settings)
     warm_up = getattr(llm_provider, "warm_up", None)
     if warm_up is not None:
@@ -278,7 +281,12 @@ async def entrypoint(ctx: JobContext) -> None:
         ToolGateway(registry, recorder),
         services={
             "message_sink": recorder,
-            "scheduling": await scheduling_for(sm, loaded.organization_id, loaded.config),
+            "scheduling": await scheduling_for(
+                sm, loaded.organization_id, loaded.config, integrations
+            ),
+            "messaging": messaging_for(
+                sm, SecretBox.from_settings(settings), loaded.organization_id, integrations
+            ),
             **_knowledge_service(settings, sm, loaded),
         },
     )

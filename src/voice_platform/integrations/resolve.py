@@ -40,5 +40,6 @@ async def scheduling_for(
         integrations if integrations is not None else await active_integrations(sm, organization_id)
     )
     native = next((i for i in found if i.provider == NATIVE_CALENDAR), None)
+    # (Connected calendars, e.g. Google Calendar, are chosen here once available.)
     settings = CalendarSettings.from_dict(native.settings if native else None)
     return NativeCalendar(sm, organization_id, config, settings)
