@@ -30,6 +30,10 @@ class Carrier(TimestampMixin, Base):
     allowed_addresses: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list, server_default="[]"
     )
+    # Outgoing calls: the carrier's SIP address and (if different) the credentials it expects.
+    outbound_address: Mapped[str | None] = mapped_column(String(255))
+    outbound_username: Mapped[str | None] = mapped_column(String(100))
+    outbound_password_encrypted: Mapped[str | None] = mapped_column(Text)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -66,6 +70,7 @@ class PhoneNumber(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="provisioning")
     livekit_trunk_id: Mapped[str | None] = mapped_column(String(64))
     livekit_dispatch_rule_id: Mapped[str | None] = mapped_column(String(64))
+    livekit_outbound_trunk_id: Mapped[str | None] = mapped_column(String(64))
     last_error: Mapped[str | None] = mapped_column(String(300))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

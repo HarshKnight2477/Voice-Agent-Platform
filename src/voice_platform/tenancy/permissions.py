@@ -27,6 +27,7 @@ class Permission(StrEnum):
     PHONE_NUMBERS_READ = "phone_numbers.read"
     PHONE_NUMBERS_MANAGE = "phone_numbers.manage"
     CALLS_READ = "calls.read"
+    CALLS_OUTBOUND = "calls.outbound"
     CALLS_TRANSCRIPT_READ = "calls.transcript.read"
     RECORDINGS_READ = "recordings.read"
     RECORDINGS_DOWNLOAD = "recordings.download"
@@ -65,6 +66,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             P.PHONE_NUMBERS_READ,
             P.PHONE_NUMBERS_MANAGE,
             P.CALLS_READ,
+            P.CALLS_OUTBOUND,
             P.CALLS_TRANSCRIPT_READ,
             P.RECORDINGS_READ,
             P.ANALYTICS_READ,
@@ -126,6 +128,7 @@ PERMISSION_DESCRIPTIONS: dict[Permission, str] = {
     P.PHONE_NUMBERS_READ: "View phone numbers",
     P.PHONE_NUMBERS_MANAGE: "Add, assign and release phone numbers and carriers",
     P.CALLS_READ: "View call history and metrics",
+    P.CALLS_OUTBOUND: "Have an agent place outgoing calls",
     P.CALLS_TRANSCRIPT_READ: "Read call transcripts",
     P.RECORDINGS_READ: "Listen to call recordings",
     P.RECORDINGS_DOWNLOAD: "Download call recordings",

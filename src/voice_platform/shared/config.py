@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     livekit_api_secret: SecretStr = SecretStr("secret")
     # Dispatch name the agent worker registers under. Explicit dispatch only.
     livekit_agent_name: str = "voice-agent"
+    # Recordings: the egress service writes to recordings_egress_path (inside its container);
+    # the API reads the same files from recordings_dir (on this machine).
+    recordings_egress_path: str = "/out"
+    recordings_dir: str = ".recordings"
+    recordings_enabled: bool = True  # needs the egress service (compose profile)
     test_call_token_ttl_minutes: int = Field(default=10, ge=1, le=60)
 
     # Speech. "local" = free open-source servers from compose.yaml (profile "speech").

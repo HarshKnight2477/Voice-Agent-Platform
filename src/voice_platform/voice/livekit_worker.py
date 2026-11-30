@@ -51,9 +51,11 @@ from voice_platform.calls.service import (
 from voice_platform.infrastructure import models_registry  # noqa: F401  (all tables known to the ORM)
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
 from voice_platform.providers.llm.factory import build_llm_provider
+from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAction, TurnResult
 from voice_platform.shared.config import Settings, get_settings
 from voice_platform.shared.logging import configure_logging, get_logger
+from voice_platform.telephony.ports import CallNotAnswered, TelephonyError
 from voice_platform.tools.builtin import BUILTIN_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
@@ -123,6 +125,28 @@ async def _warm(warm_up: Any) -> None:
         log.warning("worker.warm_up_failed", error=type(exc).__name__)
 
 
+_TRANSFER_FAILED_MESSAGE = (
+    "I'm sorry, I couldn't reach anyone right now. I can take a message so they can call you back."
+)
+CALLEE_IDENTITY = "callee"
+
+
+def _sip_participant(ctx: JobContext) -> rtc.RemoteParticipant | None:
+    return next(
+        (
+            p
+            for p in ctx.room.remote_participants.values()
+            if p.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
+        ),
+        None,
+    )
+
+
+def recording_key(loaded: LoadedCall) -> str:
+    # Ids only: no names or numbers in file paths.
+    return f"{loaded.organization_id.hex}/{loaded.call_id.hex}.ogg"
+
+
 _UNROUTED_MESSAGE = "Sorry, this number isn't taking calls right now. Please try again later."
 
 
@@ -178,6 +202,36 @@ async def entrypoint(ctx: JobContext) -> None:
         return
 
     recorder = CallRecorder(sm, loaded.organization_id, loaded.call_id)
+    telephony = LiveKitProvider(settings)
+    if loaded.direction == "outbound":
+        if not loaded.outbound_trunk_id or not loaded.to_number:
+            await recorder.end(status="failed", end_reason="outbound_not_set_up")
+            await engine.dispose()
+            ctx.shutdown(reason="outbound not set up")
+            return
+        await ctx.connect()
+        await recorder.event("outbound_dialing")
+        dial_started = time.perf_counter()
+        try:
+            await telephony.place_call(
+                room=ctx.room.name,
+                trunk_id=loaded.outbound_trunk_id,
+                to=loaded.to_number,
+                participant_identity=CALLEE_IDENTITY,
+            )
+        except CallNotAnswered as exc:
+            log.info("worker.outbound_not_answered", call_id=str(loaded.call_id), reason=exc.reason)
+            await recorder.event(
+                "outbound_not_answered", reason=exc.reason, sip_status=exc.sip_status
+            )
+            await recorder.end(status="failed", end_reason=f"not_answered_{exc.reason}")
+            await engine.dispose()
+            ctx.shutdown(reason="not answered")
+            return
+        await ctx.wait_for_participant(identity=CALLEE_IDENTITY)
+        await recorder.event(
+            "outbound_answered", ring_seconds=round(time.perf_counter() - dial_started, 1)
+        )
     registry = ToolRegistry(BUILTIN_TOOLS)
     llm_provider = build_llm_provider(settings)
     warm_up = getattr(llm_provider, "warm_up", None)
@@ -225,9 +279,16 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     end_reason = {"value": "caller_hung_up", "status": "completed"}
+    recording: dict[str, str] = {}
 
     async def on_shutdown(*_: Any) -> None:
         try:
+            if recording:
+                try:
+                    await telephony.stop_recording(recording["id"])
+                    await recorder.recording_stopped()
+                except Exception as exc:
+                    log.error("worker.recording_stop_failed", error=type(exc).__name__)
             await recorder.end(
                 status=end_reason["status"],
                 end_reason=end_reason["value"],
@@ -243,7 +304,24 @@ async def entrypoint(ctx: JobContext) -> None:
 
     await session.start(room=ctx.room, agent=agent)
     await recorder.mark_started()
-    greeting = runtime.greeting()
+    if loaded.config.safety.recording_notice.strip() and settings.recordings_enabled:
+        # Recorded only when the greeting tells the caller so (the notice is part of it).
+        # Started alongside the greeting so it never delays the first words.
+        async def _start_recording() -> None:
+            key = recording_key(loaded)
+            try:
+                recording["id"] = await telephony.start_recording(
+                    room=ctx.room.name, storage_key=key
+                )
+                await recorder.recording_started(recording["id"], key)
+                await recorder.event("recording_started")
+            except Exception as exc:  # a recording problem never stops the call
+                log.error("worker.recording_start_failed", error=type(exc).__name__)
+
+        rec_task = asyncio.ensure_future(_start_recording())
+        _background.add(rec_task)
+        rec_task.add_done_callback(_background.discard)
+    greeting = runtime.greeting(outbound=loaded.direction == "outbound")
     await recorder.record_turn(None, greeting, turns=0, intent=None)
     await session.say(greeting.say, allow_interruptions=False, add_to_chat_ctx=False)
 
@@ -279,13 +357,31 @@ async def entrypoint(ctx: JobContext) -> None:
         if current is not None:
             await current.wait_for_playout()
         if action.action is TurnAction.TRANSFER:
-            # Phone transfer arrives with SIP (3.4). Browser calls end with the handoff logged.
+            destination = loaded.config.escalation.transfer_number
+            reason = action.handoff.reason if action.handoff else None
+            caller = _sip_participant(ctx)
+            if loaded.channel != "phone" or caller is None or not destination:
+                # Browser test calls end with the handoff logged; there is no line to hand over.
+                end_reason.update(value="transferred_to_human", status="transferred")
+                log.info("worker.transfer_requested", call_id=str(loaded.call_id), reason=reason)
+                break
+            await recorder.event("transfer_started", reason=reason)
+            try:
+                await telephony.transfer_call(
+                    room=ctx.room.name,
+                    participant_identity=caller.identity,
+                    destination=destination,
+                )
+            except TelephonyError as exc:
+                why = exc.reason if isinstance(exc, CallNotAnswered) else "failed"
+                log.warning("worker.transfer_failed", call_id=str(loaded.call_id), reason=why)
+                await recorder.event("transfer_failed", reason=why)
+                agent.pending_action = None
+                handle = session.say(_TRANSFER_FAILED_MESSAGE, allow_interruptions=False)
+                await handle.wait_for_playout()
+                continue
+            await recorder.event("transferred", reason=reason)
             end_reason.update(value="transferred_to_human", status="transferred")
-            log.info(
-                "worker.transfer_requested",
-                call_id=str(loaded.call_id),
-                reason=action.handoff.reason if action.handoff else None,
-            )
         else:
             end_reason.update(value="agent_ended_call", status="completed")
         break

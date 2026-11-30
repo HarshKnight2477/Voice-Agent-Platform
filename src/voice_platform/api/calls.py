@@ -1,12 +1,15 @@
-"""/api/v1/agents/{id}/test-calls and /api/v1/calls (history and inspector data)."""
+"""/api/v1/agents/{id}/test-calls, /api/v1/calls (history and inspector data),
+outgoing calls and call recordings."""
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -21,10 +24,17 @@ from voice_platform.api.pagination import (
     encode_cursor,
 )
 from voice_platform.audit.models import AuditLog
-from voice_platform.calls.models import Call, CallEvent, CallMessage, ToolExecution
-from voice_platform.calls.service import CallSetupError, create_test_call, dispatch_metadata
+from voice_platform.calls.models import Call, CallEvent, CallMessage, CallRecording, ToolExecution
+from voice_platform.calls.service import (
+    CallSetupError,
+    create_outbound_call,
+    create_test_call,
+    dispatch_metadata,
+)
 from voice_platform.infrastructure.database import tenant_transaction
-from voice_platform.telephony.ports import TelephonyProvider
+from voice_platform.telephony.ports import TelephonyError, TelephonyProvider
+from voice_platform.telephony.service import TelephonySetupError, normalize_e164
+from voice_platform.tenancy.models import Organization
 from voice_platform.tenancy.permissions import Permission
 
 router = APIRouter(prefix="/api/v1", tags=["calls"])
@@ -253,4 +263,185 @@ async def get_call(
             )
             for t in tools
         ],
+    )
+
+
+# ---------------------------------------------------------------- outgoing calls
+
+
+class OutboundCallCreate(BaseModel):
+    phone_number_id: uuid.UUID = Field(description="The business number to call from.")
+    to: str = Field(min_length=8, max_length=24, examples=["+919800000000"])
+    agent_id: uuid.UUID | None = Field(
+        default=None, description="Defaults to the agent the number is routed to."
+    )
+    consent_confirmed: bool = Field(
+        description="You confirm the person agreed to be called by this business (required)."
+    )
+
+
+class OutboundCallOut(BaseModel):
+    call_id: uuid.UUID
+    status: str
+
+
+@router.post("/calls/outbound", status_code=status.HTTP_202_ACCEPTED)
+async def start_outbound_call(
+    body: OutboundCallCreate,
+    sm: SessionMaker,
+    meta: Meta,
+    telephony: Telephony,
+    ctx: AuthContext = require(Permission.CALLS_OUTBOUND),
+) -> OutboundCallOut:
+    """Have an agent call someone. Returns at once; the call's status shows whether it was
+    answered (`in_progress` / `completed`) or not (`failed`, with the reason)."""
+    if not body.consent_confirmed:
+        raise AppError(
+            422, "consent_required", "Only call people who agreed to be called by your business."
+        )
+    try:
+        to = normalize_e164(body.to)
+    except TelephonySetupError as exc:
+        raise AppError(exc.status, exc.code, exc.message) from None
+    async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        org = await s.get(Organization, ctx.organization_id)
+        assert org is not None
+        try:
+            call = await create_outbound_call(
+                s,
+                organization_id=ctx.organization_id,
+                user_id=ctx.user_id,
+                phone_number_id=body.phone_number_id,
+                to=to,
+                agent_id=body.agent_id,
+                now=datetime.now(UTC),
+                timezone=org.timezone,
+            )
+        except CallSetupError as exc:
+            raise AppError(exc.status, exc.code, exc.message) from None
+        s.add(
+            AuditLog(
+                organization_id=ctx.organization_id,
+                actor_user_id=ctx.user_id,
+                action="call.outbound_started",
+                target_type="call",
+                target_id=str(call.id),
+                ip_address=meta.ip,
+                request_id=meta.request_id,
+                details={"to": f"{to[:3]}******{to[-4:]}"},
+            )
+        )
+    try:
+        await telephony.dispatch_agent(
+            room=call.room_name, dispatch_metadata=dispatch_metadata(call)
+        )
+    except TelephonyError:
+        async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+            row = await s.get(Call, call.id, with_for_update=True)
+            assert row is not None
+            row.status, row.end_reason = "failed", "agent_unavailable"
+        raise AppError(
+            503, "agent_unavailable", "The agent couldn't be started. Try again."
+        ) from None
+    return OutboundCallOut(call_id=call.id, status=call.status)
+
+
+# ---------------------------------------------------------------- recordings
+
+
+class RecordingOut(BaseModel):
+    call_id: uuid.UUID
+    status: str  # recording | processing | ready | failed
+    duration_seconds: float | None
+    size_bytes: int | None
+    error: str | None
+    audio_url: str | None
+
+
+async def _recording(
+    sm: SessionMaker, ctx: AuthContext, call_id: uuid.UUID, telephony: TelephonyProvider
+) -> CallRecording:
+    async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        rec = await s.scalar(select(CallRecording).where(CallRecording.call_id == call_id))
+        if rec is None:
+            raise AppError(404, "not_found", "This call has no recording.")
+        if rec.status in ("recording", "processing"):
+            # Ask the media server how the file is coming along.
+            try:
+                info = await telephony.recording_status(rec.egress_id)
+            except TelephonyError:
+                return rec
+            if info.status != rec.status:
+                rec.status = info.status
+                rec.duration_seconds = info.duration_seconds
+                rec.size_bytes = info.size_bytes
+                rec.error = info.error
+                rec.updated_at = datetime.now(UTC)
+                await s.flush()
+        return rec
+
+
+@router.get("/calls/{call_id}/recording")
+async def get_recording(
+    call_id: uuid.UUID,
+    sm: SessionMaker,
+    telephony: Telephony,
+    ctx: AuthContext = require(Permission.RECORDINGS_READ),
+) -> RecordingOut:
+    rec = await _recording(sm, ctx, call_id, telephony)
+    return RecordingOut(
+        call_id=call_id,
+        status=rec.status,
+        duration_seconds=rec.duration_seconds,
+        size_bytes=rec.size_bytes,
+        error=rec.error,
+        audio_url=f"/api/v1/calls/{call_id}/recording/audio" if rec.status == "ready" else None,
+    )
+
+
+def recording_path(settings_dir: str, storage_key: str) -> Path:
+    base = Path(settings_dir).resolve()
+    path = (base / storage_key).resolve()
+    if base not in path.parents:  # keys are ours, but never serve outside storage
+        raise AppError(404, "not_found", "Recording file not found.")
+    return path
+
+
+@router.get("/calls/{call_id}/recording/audio")
+async def get_recording_audio(
+    call_id: uuid.UUID,
+    sm: SessionMaker,
+    meta: Meta,
+    settings: AppSettings,
+    telephony: Telephony,
+    download: bool = False,
+    ctx: AuthContext = require(Permission.RECORDINGS_READ),
+) -> FileResponse:
+    if download and Permission.RECORDINGS_DOWNLOAD not in ctx.permissions:
+        raise AppError(403, "forbidden", "You can listen to recordings but not download them.")
+    rec = await _recording(sm, ctx, call_id, telephony)
+    if rec.status != "ready":
+        raise AppError(409, "not_ready", "The recording isn't ready yet.")
+    path = recording_path(settings.recordings_dir, rec.storage_key)
+    if not path.is_file():
+        raise AppError(404, "not_found", "Recording file not found.")
+    async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        s.add(
+            AuditLog(
+                organization_id=ctx.organization_id,
+                actor_user_id=ctx.user_id,
+                action="recording.downloaded" if download else "recording.played",
+                target_type="call",
+                target_id=str(call_id),
+                ip_address=meta.ip,
+                request_id=meta.request_id,
+                details={},
+            )
+        )
+    return FileResponse(
+        path,
+        media_type="audio/ogg",
+        filename=f"call-{call_id}.ogg" if download else None,
+        content_disposition_type="attachment" if download else "inline",
+        headers={"Cache-Control": "private, no-store"},
     )

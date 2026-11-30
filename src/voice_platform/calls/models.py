@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     Float,
@@ -67,6 +68,9 @@ class Call(Base):
     from_number: Mapped[str | None] = mapped_column(String(32))
     to_number: Mapped[str | None] = mapped_column(String(32))
     room_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    phone_number_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("phone_numbers.id", ondelete="SET NULL")
+    )
     intent: Mapped[str | None] = mapped_column(String(60))
     outcome: Mapped[str | None] = mapped_column(String(32))
     end_reason: Mapped[str | None] = mapped_column(String(64))
@@ -167,4 +171,37 @@ class CallerMessage(Base):
     idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, server_default=func.now()
+    )
+
+
+class CallRecording(Base):
+    """The audio recording of a call (both sides mixed). Made only when the agent tells the
+    caller the call is recorded. The file lives in recording storage under `storage_key`."""
+
+    __tablename__ = "call_recordings"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('recording', 'processing', 'ready', 'failed')", name="status_values"
+        ),
+        UniqueConstraint("call_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    organization_id: Mapped[uuid.UUID] = _org_fk()
+    call_id: Mapped[uuid.UUID] = _call_fk()
+    egress_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="recording")
+    storage_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    duration_seconds: Mapped[float | None] = mapped_column(Float)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    error: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_now,
+        server_default=func.now(),
+        onupdate=_now,
     )

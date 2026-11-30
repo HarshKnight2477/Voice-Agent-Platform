@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -24,6 +25,7 @@ from voice_platform.telephony.models import Carrier, PhoneNumber
 from voice_platform.telephony.ports import (
     InboundNumberSpec,
     InboundRouting,
+    OutboundTrunkSpec,
     TelephonyError,
     TelephonyProvider,
 )
@@ -32,6 +34,7 @@ log = get_logger(__name__)
 
 E164 = re.compile(r"^\+[1-9]\d{6,14}$")
 _CIDR = re.compile(r"^(\d{1,3}\.){3}\d{1,3}(/\d{1,2})?$")
+_SIP_HOST = re.compile(r"^[A-Za-z0-9.-]{1,200}(:\d{2,5})?$")
 
 
 class TelephonySetupError(Exception):
@@ -75,6 +78,9 @@ async def create_carrier(
     auth_username: str | None,
     auth_password: str | None,
     allowed_addresses: list[str],
+    outbound_address: str | None = None,
+    outbound_username: str | None = None,
+    outbound_password: str | None = None,
 ) -> Carrier:
     if not (auth_username and auth_password) and not allowed_addresses:
         raise TelephonySetupError(
@@ -83,8 +89,15 @@ async def create_carrier(
             "carrier can send calls to your agent.",
             422,
         )
+    if outbound_address is not None and not _SIP_HOST.match(outbound_address):
+        raise TelephonySetupError(
+            "invalid_address", "Outbound address must be a SIP host, e.g. sip.example.in:5060.", 422
+        )
     carrier = Carrier(
         organization_id=org_id,
+        outbound_address=outbound_address,
+        outbound_username=outbound_username,
+        outbound_password_encrypted=box.encrypt(outbound_password) if outbound_password else None,
         name=name,
         provider=provider,
         auth_username=auth_username,
@@ -110,6 +123,45 @@ def _spec(number: PhoneNumber, carrier: Carrier, box: SecretBox) -> InboundNumbe
         if carrier.auth_password_encrypted
         else None,
         allowed_addresses=list(carrier.allowed_addresses or []),
+    )
+
+
+def _outbound_spec(
+    number: PhoneNumber, carrier: Carrier, box: SecretBox
+) -> OutboundTrunkSpec | None:
+    if not carrier.outbound_address:
+        return None
+    # Outbound credentials default to the inbound ones (many carriers use one SIP account).
+    username = carrier.outbound_username or carrier.auth_username
+    encrypted = carrier.outbound_password_encrypted or carrier.auth_password_encrypted
+    return OutboundTrunkSpec(
+        e164=number.e164,
+        name=f"org-{number.organization_id.hex[:8]}-{number.id.hex[:8]}-out",
+        address=carrier.outbound_address,
+        auth_username=username,
+        auth_password=box.decrypt(encrypted) if encrypted else None,
+    )
+
+
+@dataclass(frozen=True)
+class _Plan:
+    inbound: InboundNumberSpec
+    existing_inbound: InboundRouting | None
+    outbound: OutboundTrunkSpec | None
+    existing_outbound: str | None
+
+
+def _plan(number: PhoneNumber, carrier: Carrier, box: SecretBox) -> _Plan:
+    existing = (
+        InboundRouting(number.livekit_trunk_id, number.livekit_dispatch_rule_id)
+        if number.livekit_trunk_id and number.livekit_dispatch_rule_id
+        else None
+    )
+    return _Plan(
+        _spec(number, carrier, box),
+        existing,
+        _outbound_spec(number, carrier, box),
+        number.livekit_outbound_trunk_id,
     )
 
 
@@ -146,13 +198,13 @@ async def add_number(
             s.add(number)
             await s.flush()
             await s.refresh(number)
-            spec = _spec(number, carrier, box)
+            plan = _plan(number, carrier, box)
     except IntegrityError:
         raise TelephonySetupError(
             "number_in_use", "That number is already connected on this platform.", 409
         ) from None
     # 2. Tell the media server, outside the database transaction.
-    return await _provision(sm, telephony, org_id, user_id, number.id, spec, existing=None)
+    return await _provision(sm, telephony, org_id, user_id, number.id, plan)
 
 
 async def _provision(
@@ -161,13 +213,17 @@ async def _provision(
     org_id: uuid.UUID,
     user_id: uuid.UUID,
     number_id: uuid.UUID,
-    spec: InboundNumberSpec,
-    existing: InboundRouting | None,
+    plan: _Plan,
 ) -> PhoneNumber:
-    routing: InboundRouting | None = existing
+    routing: InboundRouting | None = plan.existing_inbound
+    outbound_id: str | None = plan.existing_outbound
     error: str | None = None
     try:
-        routing = await telephony.provision_inbound_number(spec, existing)
+        routing = await telephony.provision_inbound_number(plan.inbound, plan.existing_inbound)
+        if plan.outbound is not None:
+            outbound_id = await telephony.provision_outbound_trunk(
+                plan.outbound, plan.existing_outbound
+            )
     except TelephonyError as exc:
         error = str(exc)
         log.error("telephony.provision_failed", phone_number_id=str(number_id), error=error)
@@ -177,6 +233,7 @@ async def _provision(
         if routing is not None:
             number.livekit_trunk_id = routing.trunk_id
             number.livekit_dispatch_rule_id = routing.dispatch_rule_id
+        number.livekit_outbound_trunk_id = outbound_id
         number.status = "error" if error else "active"
         number.last_error = error[:300] if error else None
         await s.flush()
@@ -228,13 +285,8 @@ async def retry_provisioning(
             raise TelephonySetupError("not_found", "Phone number not found.", 404)
         carrier = await s.get(Carrier, number.carrier_id)
         assert carrier is not None
-        spec = _spec(number, carrier, box)
-        existing = (
-            InboundRouting(number.livekit_trunk_id, number.livekit_dispatch_rule_id)
-            if number.livekit_trunk_id and number.livekit_dispatch_rule_id
-            else None
-        )
-    return await _provision(sm, telephony, org_id, user_id, number_id, spec, existing)
+        plan = _plan(number, carrier, box)
+    return await _provision(sm, telephony, org_id, user_id, number_id, plan)
 
 
 async def remove_number(
@@ -256,13 +308,16 @@ async def remove_number(
             if number.livekit_trunk_id and number.livekit_dispatch_rule_id
             else None
         )
-    if routing is not None:
-        try:
+        outbound_id = number.livekit_outbound_trunk_id
+    try:
+        if routing is not None:
             await telephony.deprovision_inbound_number(routing)
-        except TelephonyError as exc:
-            raise TelephonySetupError(
-                "media_server_error", "Couldn't disconnect the number right now. Try again.", 502
-            ) from exc
+        if outbound_id:
+            await telephony.deprovision_outbound_trunk(outbound_id)
+    except TelephonyError as exc:
+        raise TelephonySetupError(
+            "media_server_error", "Couldn't disconnect the number right now. Try again.", 502
+        ) from exc
     async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
         number = await s.get(PhoneNumber, number_id, with_for_update=True)
         assert number is not None

@@ -13,6 +13,17 @@ livekit-agents 1.9 requires):
   so every caller gets their own room, named after the *business* number rather than the
   caller's, with `room_config.agents` dispatching the worker). Changes use the update/replace
   APIs rather than delete-and-recreate, as the docs advise for trunks that carry calls.
+- Transfers (docs /telephony/features/transfers/cold, checked 2026-11-30): TransferSIPParticipant
+  sends SIP REFER to the carrier; the carrier connects the caller to the destination and
+  LiveKit leaves the call. Errors carry the carrier's SIP status.
+- Outbound (docs /telephony/making-calls/outbound-calls): one outbound trunk per business
+  number (caller ID) pointing at the carrier's SIP address; CreateSIPParticipant with
+  wait_until_answered raises SipCallError with the carrier's status (486/603 busy or declined,
+  408/480 no answer). The agent is started first with an explicit agent dispatch, and the
+  worker dials, so it is listening the moment the person answers.
+- Recordings (docs /transport/media/ingress-egress/egress/composite-recording and
+  /transport/self-hosting/egress): an audio-only RoomComposite egress (both sides mixed)
+  to an OGG file; the self-hosted egress service writes it to recording storage.
 Dispatch metadata carries ids only (never config or secrets); it is signed inside the token
 or stored in the dispatch rule, so only this server can choose what a room runs.
 """
@@ -27,8 +38,11 @@ from livekit import api
 
 from voice_platform.shared.config import Settings
 from voice_platform.telephony.ports import (
+    CallNotAnswered,
     InboundNumberSpec,
     InboundRouting,
+    OutboundTrunkSpec,
+    RecordingInfo,
     TelephonyError,
     WebJoin,
 )
@@ -48,6 +62,8 @@ class LiveKitProvider:
         self._key = settings.livekit_api_key
         self._secret = settings.livekit_api_secret.get_secret_value()
         self._agent_name = settings.livekit_agent_name
+        # Where the egress service sees recording storage (a mounted volume locally).
+        self._recordings_prefix = settings.recordings_egress_path.rstrip("/") + "/"
 
     def issue_web_join(
         self,
@@ -166,6 +182,158 @@ class LiveKitProvider:
                 except api.TwirpError as exc:
                     if exc.code != "not_found":
                         raise TelephonyError(f"could not remove routing: {exc.code}") from exc
+
+    # ------------------------------------------------------------ transfers and outbound
+
+    async def transfer_call(
+        self, *, room: str, participant_identity: str, destination: str, ringing_seconds: int = 30
+    ) -> None:
+        target = destination if destination.startswith("sip:") else f"tel:{destination}"
+        try:
+            async with self._api() as lk:
+                await lk.sip.transfer_sip_participant(
+                    api.TransferSIPParticipantRequest(
+                        room_name=room,
+                        participant_identity=participant_identity,
+                        transfer_to=target,
+                        play_dialtone=False,
+                        ringing_timeout=_duration(ringing_seconds),
+                    )
+                )
+        except api.SipCallError as exc:
+            raise CallNotAnswered(_sip_reason(exc.sip_status_code), exc.sip_status_code) from exc
+        except api.TwirpError as exc:
+            raise TelephonyError(f"transfer failed: {exc.code}") from exc
+
+    async def provision_outbound_trunk(
+        self, spec: OutboundTrunkSpec, existing_trunk_id: str | None = None
+    ) -> str:
+        info = api.SIPOutboundTrunkInfo(
+            name=spec.name[:100],
+            address=spec.address,
+            numbers=[spec.e164],
+            auth_username=spec.auth_username or "",
+            auth_password=spec.auth_password or "",
+        )
+        try:
+            async with self._api() as lk:
+                if existing_trunk_id:
+                    trunk = await lk.sip.update_outbound_trunk(existing_trunk_id, info)
+                else:
+                    trunk = await lk.sip.create_outbound_trunk(
+                        api.CreateSIPOutboundTrunkRequest(trunk=info)
+                    )
+        except api.TwirpError as exc:
+            raise TelephonyError(f"media server rejected the outbound route: {exc.code}") from exc
+        return str(trunk.sip_trunk_id)
+
+    async def deprovision_outbound_trunk(self, trunk_id: str) -> None:
+        try:
+            async with self._api() as lk:
+                await lk.sip.delete_trunk(api.DeleteSIPTrunkRequest(sip_trunk_id=trunk_id))
+        except api.TwirpError as exc:
+            if exc.code != "not_found":
+                raise TelephonyError(f"could not remove outbound route: {exc.code}") from exc
+
+    async def dispatch_agent(self, *, room: str, dispatch_metadata: dict[str, Any]) -> None:
+        metadata = json.dumps(dispatch_metadata, separators=(",", ":"))
+        if len(metadata.encode()) > MAX_METADATA_BYTES:
+            raise TelephonyError("dispatch metadata too large; pass ids only")
+        try:
+            async with self._api() as lk:
+                await lk.agent_dispatch.create_dispatch(
+                    api.CreateAgentDispatchRequest(
+                        agent_name=self._agent_name, room=room, metadata=metadata
+                    )
+                )
+        except api.TwirpError as exc:
+            raise TelephonyError(f"could not start the agent: {exc.code}") from exc
+
+    async def place_call(
+        self,
+        *,
+        room: str,
+        trunk_id: str,
+        to: str,
+        participant_identity: str,
+        ringing_seconds: int = 30,
+    ) -> None:
+        try:
+            async with self._api() as lk:
+                await lk.sip.create_sip_participant(
+                    api.CreateSIPParticipantRequest(
+                        sip_trunk_id=trunk_id,
+                        sip_call_to=to,
+                        room_name=room,
+                        participant_identity=participant_identity,
+                        ringing_timeout=_duration(ringing_seconds),
+                        wait_until_answered=True,
+                    )
+                )
+        except api.SipCallError as exc:
+            raise CallNotAnswered(_sip_reason(exc.sip_status_code), exc.sip_status_code) from exc
+        except api.TwirpError as exc:
+            raise CallNotAnswered("failed") from exc
+
+    # ------------------------------------------------------------ recordings
+
+    async def start_recording(self, *, room: str, storage_key: str) -> str:
+        try:
+            async with self._api() as lk:
+                info = await lk.egress.start_room_composite_egress(
+                    api.RoomCompositeEgressRequest(
+                        room_name=room,
+                        audio_only=True,
+                        file_outputs=[
+                            api.EncodedFileOutput(
+                                file_type=api.EncodedFileType.OGG,
+                                filepath=f"{self._recordings_prefix}{storage_key}",
+                                disable_manifest=True,  # only the audio file
+                            )
+                        ],
+                    )
+                )
+        except api.TwirpError as exc:
+            raise TelephonyError(f"could not start recording: {exc.code}") from exc
+        return str(info.egress_id)
+
+    async def stop_recording(self, recording_id: str) -> None:
+        try:
+            async with self._api() as lk:
+                await lk.egress.stop_egress(api.StopEgressRequest(egress_id=recording_id))
+        except api.TwirpError as exc:
+            # Already finished (e.g. the room closed first) is fine.
+            if exc.code not in ("failed_precondition", "not_found"):
+                raise TelephonyError(f"could not stop recording: {exc.code}") from exc
+
+    async def recording_status(self, recording_id: str) -> RecordingInfo:
+        try:
+            async with self._api() as lk:
+                res = await lk.egress.list_egress(api.ListEgressRequest(egress_id=recording_id))
+        except api.TwirpError as exc:
+            raise TelephonyError(f"could not read recording status: {exc.code}") from exc
+        if not res.items:
+            return RecordingInfo(status="failed", error="recording not found")
+        info = res.items[0]
+        s = api.EgressStatus
+        if info.status in (s.EGRESS_STARTING, s.EGRESS_ACTIVE):
+            return RecordingInfo(status="recording")
+        if info.status == s.EGRESS_ENDING:
+            return RecordingInfo(status="processing")
+        if info.status == s.EGRESS_COMPLETE and info.file_results:
+            f = info.file_results[0]
+            return RecordingInfo(
+                status="ready", duration_seconds=f.duration / 1e9, size_bytes=int(f.size)
+            )
+        return RecordingInfo(status="failed", error=(info.error or "recording failed")[:300])
+
+
+def _sip_reason(status: int | None) -> str:
+    if status in (486, 600, 603):
+        return "busy"
+    if status in (408, 480, 487):
+        return "no_answer"
+    return "failed"
 
 
 def _duration(seconds: int) -> Any:

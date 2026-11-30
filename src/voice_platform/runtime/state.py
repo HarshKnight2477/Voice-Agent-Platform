@@ -76,7 +76,7 @@ class ConversationState(BaseModel):
         """Short, stable rendering for the dynamic part of the system prompt."""
         lines: list[str] = []
         if self.opening and self.turns <= 1:
-            lines.append(f'You answered the call by saying: "{self.opening}"')
+            lines.append(f'You opened the call by saying: "{self.opening}"')
         if self.intent:
             lines.append(f"Caller's current goal: {self.intent}")
         known = {**{f"customer.{k}": v for k, v in self.customer.items()}, **self.slots}

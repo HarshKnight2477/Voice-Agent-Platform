@@ -47,3 +47,6 @@ Thumbs.db
 
 # Local end-to-end test recordings
 .e2e/
+
+# Call recordings (local storage)
+.recordings/

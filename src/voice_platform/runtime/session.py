@@ -167,18 +167,26 @@ class CallSession:
 
     # ------------------------------------------------------------------ lifecycle
 
-    def greeting(self) -> TurnResult:
-        """Spoken first. Disclosure and recording notice come before anything else."""
+    def greeting(self, *, outbound: bool = False) -> TurnResult:
+        """Spoken first. Disclosure and recording notice come before anything else.
+        `outbound`: the agent placed this call, so it introduces the business instead of
+        thanking the person for calling."""
         self._started_at = self._clock()
+        opening = self.config.greeting
+        if outbound:
+            opening = (
+                self.config.outbound_greeting.strip()
+                or f"Hi, this is {self.config.business.name} calling."
+            )
         parts = [
             self.config.safety.ai_disclosure,
             self.config.safety.recording_notice,
-            self.config.greeting,
+            opening,
         ]
         text = " ".join(p.strip() for p in parts if p.strip())
         # The conversation sent to the model must start with the caller, so the greeting is
         # carried in the call state instead of the message history.
-        self.state.opening = self.config.greeting
+        self.state.opening = opening
         return TurnResult(say=to_speech(text, max_chars=600), events=[{"type": "greeting"}])
 
     def _elapsed_s(self) -> float:

@@ -98,23 +98,30 @@ class TransferArgs(_Args):
 
 class TransferResult(BaseModel):
     status: str  # "transferring" | "message_needed" | "unavailable"
-    say: str
+    # A fact for the model, worded so it can't be read out as an instruction.
+    situation: str
 
 
 async def _transfer(ctx: ToolContext, args: TransferArgs) -> TransferResult:
     esc = ctx.config.escalation
     if not esc.enabled:
         return TransferResult(
-            status="unavailable", say="Offer to take a message for a callback instead."
+            status="unavailable",
+            situation="Live transfer is off. A message for a callback is possible.",
         )
     ctx.state.escalation = EscalationStatus.REQUESTED
     ctx.state.escalation_reason = args.reason
     if not esc.transfer_number:
         return TransferResult(
-            status="message_needed", say="No one can take the call live; offer to take a message."
+            status="message_needed",
+            situation="No one is available live. A message for a callback is possible.",
         )
     # The runtime performs the actual transfer through the telephony provider (Phase 3).
-    return TransferResult(status="transferring", say="Tell the caller you're connecting them now.")
+    return TransferResult(
+        status="transferring",
+        situation="Approved. The caller is put through to a team member as soon as you finish "
+        "your next sentence.",
+    )
 
 
 TRANSFER_TO_HUMAN = ToolDefinition(

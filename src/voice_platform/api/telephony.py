@@ -74,6 +74,11 @@ class CarrierCreate(BaseModel):
     auth_username: str | None = Field(default=None, min_length=1, max_length=100)
     auth_password: str | None = Field(default=None, min_length=8, max_length=200)
     allowed_addresses: list[str] = Field(default_factory=list, max_length=20)
+    outbound_address: str | None = Field(
+        default=None, max_length=255, description="Carrier SIP host for outgoing calls."
+    )
+    outbound_username: str | None = Field(default=None, min_length=1, max_length=100)
+    outbound_password: str | None = Field(default=None, min_length=8, max_length=200)
 
 
 class CarrierOut(BaseModel):
@@ -83,6 +88,7 @@ class CarrierOut(BaseModel):
     auth_username: str | None
     has_password: bool  # the password itself is never returned
     allowed_addresses: list[str]
+    outbound_address: str | None
     created_at: datetime
 
 
@@ -107,6 +113,7 @@ class NumberOut(BaseModel):
     label: str
     agent_id: uuid.UUID | None
     status: str
+    can_call_out: bool
     last_error: str | None
     created_at: datetime
     updated_at: datetime
@@ -120,6 +127,7 @@ def _carrier_out(c: Carrier) -> CarrierOut:
         auth_username=c.auth_username,
         has_password=c.auth_password_encrypted is not None,
         allowed_addresses=list(c.allowed_addresses or []),
+        outbound_address=c.outbound_address,
         created_at=c.created_at,
     )
 
@@ -132,6 +140,7 @@ def _number_out(n: PhoneNumber) -> NumberOut:
         label=n.label,
         agent_id=n.agent_id,
         status=n.status,
+        can_call_out=n.livekit_outbound_trunk_id is not None,
         last_error=n.last_error,
         created_at=n.created_at,
         updated_at=n.updated_at,
@@ -160,6 +169,9 @@ async def create_carrier(
                 auth_username=body.auth_username,
                 auth_password=body.auth_password,
                 allowed_addresses=body.allowed_addresses,
+                outbound_address=body.outbound_address,
+                outbound_username=body.outbound_username,
+                outbound_password=body.outbound_password,
             )
         except service.TelephonySetupError as exc:
             raise _err(exc) from None

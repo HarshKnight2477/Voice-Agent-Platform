@@ -204,6 +204,8 @@ class AgentConfig(_Strict):
     purpose: str = Field(default="Answer calls for the business.", max_length=500)
     language: str = "en-US"
     greeting: str = Field(default="Hi, thanks for calling. How can I help?", max_length=400)
+    # Said when the agent places the call. Empty: "Hi, this is <business> calling."
+    outbound_greeting: str = Field(default="", max_length=400)
     personality: Personality = Field(default_factory=Personality)
     business: BusinessInfo
     voice: VoiceSettings = Field(default_factory=VoiceSettings)

@@ -118,7 +118,7 @@ async def test_greeting_includes_disclosure_and_history_starts_with_caller() -> 
     await s.handle_user_turn("When do you open?")
     first = llm.requests[0]
     assert first.messages[0] == Message(role="user", text="When do you open?")
-    assert "You answered the call by saying" in first.system[-1].text
+    assert "You opened the call by saying" in first.system[-1].text
 
 
 async def test_tool_loop_then_reply_with_metrics() -> None:
@@ -339,3 +339,13 @@ async def test_requests_use_configured_effort_and_tools() -> None:
         "transfer_to_human",
         "update_state",
     ]
+
+
+async def test_outbound_greeting_introduces_the_business() -> None:
+    s, _, _, _ = session([], safety={"recording_notice": "This call is recorded."})
+    greet = s.greeting(outbound=True)
+    assert "This call is recorded." in greet.say
+    assert greet.say.endswith("Hi, this is Joe's Diner calling.")
+    assert "thanks for calling" not in greet.say.lower()
+    s2, _, _, _ = session([], outbound_greeting="Hi, it's Joe's Diner about your booking.")
+    assert s2.greeting(outbound=True).say.endswith("about your booking.")

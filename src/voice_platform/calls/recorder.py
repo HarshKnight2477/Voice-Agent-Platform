@@ -14,7 +14,14 @@ from typing import Any
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from voice_platform.calls.models import Call, CallerMessage, CallEvent, CallMessage, ToolExecution
+from voice_platform.calls.models import (
+    Call,
+    CallerMessage,
+    CallEvent,
+    CallMessage,
+    CallRecording,
+    ToolExecution,
+)
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.runtime.session import TurnResult
 from voice_platform.shared.logging import get_logger
@@ -102,6 +109,43 @@ class CallRecorder:
                 )
         except Exception as exc:  # recording must never break the live call
             log.error("recorder.turn_failed", call_id=str(self._call), error=type(exc).__name__)
+
+    async def event(self, type_: str, **data: Any) -> None:
+        """A timeline entry outside a turn (transfer, outgoing call, recording)."""
+        try:
+            async with self._tx() as s:
+                self._event_seq += 1
+                s.add(
+                    CallEvent(
+                        organization_id=self._org,
+                        call_id=self._call,
+                        seq=self._event_seq,
+                        type=type_[:40],
+                        data=dict(list(data.items())[:MAX_EVENT_DATA_KEYS]),
+                    )
+                )
+        except Exception as exc:
+            log.error("recorder.event_failed", call_id=str(self._call), error=type(exc).__name__)
+
+    async def recording_started(self, egress_id: str, storage_key: str) -> None:
+        async with self._tx() as s:
+            s.add(
+                CallRecording(
+                    organization_id=self._org,
+                    call_id=self._call,
+                    egress_id=egress_id,
+                    storage_key=storage_key,
+                    status="recording",
+                )
+            )
+
+    async def recording_stopped(self) -> None:
+        async with self._tx() as s:
+            await s.execute(
+                update(CallRecording)
+                .where(CallRecording.call_id == self._call, CallRecording.status == "recording")
+                .values(status="processing", updated_at=datetime.now(UTC))
+            )
 
     async def end(self, *, status: str, end_reason: str, outcome: str | None = None) -> None:
         async with self._tx() as s:

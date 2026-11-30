@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -87,6 +89,10 @@ class LoadedCall:
     agent_version_id: uuid.UUID
     agent_name: str
     config: AgentConfig
+    direction: str = "test"
+    channel: str = "web"
+    to_number: str | None = None
+    outbound_trunk_id: str | None = None
 
 
 async def load_call(sm: async_sessionmaker[AsyncSession], metadata: dict[str, Any]) -> LoadedCall:
@@ -102,9 +108,10 @@ async def load_call(sm: async_sessionmaker[AsyncSession], metadata: dict[str, An
     async with tenant_transaction(sm, org_id=org_id, user_id=None) as s:
         row = (
             await s.execute(
-                select(Call, AgentVersion, Agent)
+                select(Call, AgentVersion, Agent, PhoneNumber.livekit_outbound_trunk_id)
                 .join(AgentVersion, AgentVersion.id == Call.agent_version_id)
                 .join(Agent, Agent.id == Call.agent_id)
+                .outerjoin(PhoneNumber, PhoneNumber.id == Call.phone_number_id)
                 .where(
                     Call.id == call_id,
                     Call.agent_version_id == version_id,
@@ -114,11 +121,13 @@ async def load_call(sm: async_sessionmaker[AsyncSession], metadata: dict[str, An
         ).first()
     if row is None:
         raise CallSetupError("not_found", "call not found or already started", 404)
-    call, version, agent = row
-    return _loaded(call, version, agent)
+    call, version, agent, outbound_trunk_id = row
+    return _loaded(call, version, agent, outbound_trunk_id)
 
 
-def _loaded(call: Call, version: AgentVersion, agent: Agent) -> LoadedCall:
+def _loaded(
+    call: Call, version: AgentVersion, agent: Agent, outbound_trunk_id: str | None = None
+) -> LoadedCall:
     return LoadedCall(
         call_id=call.id,
         organization_id=call.organization_id,
@@ -126,6 +135,10 @@ def _loaded(call: Call, version: AgentVersion, agent: Agent) -> LoadedCall:
         agent_version_id=version.id,
         agent_name=agent.name,
         config=AgentConfig.model_validate(version.snapshot["config"]),
+        direction=call.direction,
+        channel=call.channel,
+        to_number=call.to_number,
+        outbound_trunk_id=outbound_trunk_id,
     )
 
 
@@ -180,7 +193,89 @@ async def create_inbound_call(
             from_number=(from_number or None) and from_number[:32],
             to_number=(to_number or number.e164)[:32],
             room_name=room_name[:128],
+            phone_number_id=number.id,
         )
         s.add(call)
         await s.flush()
         return _loaded(call, version, agent)
+
+
+# ---------------------------------------------------------------- outgoing calls
+
+# A conservative default calling window. Indian rules (TRAI's commercial-communication
+# regulations, DND/DLT) and carriers' own terms decide what is allowed for each business;
+# the window here only stops the platform from ringing people at night.
+CALLING_WINDOW = (time(9, 0), time(21, 0))
+
+
+def within_calling_window(now: datetime, timezone: str) -> bool:
+    local = now.astimezone(ZoneInfo(timezone)).time()
+    start, end = CALLING_WINDOW
+    return start <= local < end
+
+
+async def create_outbound_call(
+    s: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    user_id: uuid.UUID,
+    phone_number_id: uuid.UUID,
+    to: str,
+    agent_id: uuid.UUID | None,
+    now: datetime,
+    timezone: str,
+) -> Call:
+    """API side: validate and record an outgoing call. The worker dials it."""
+    number = await s.scalar(
+        select(PhoneNumber).where(
+            PhoneNumber.id == phone_number_id, PhoneNumber.deleted_at.is_(None)
+        )
+    )
+    if number is None:
+        raise CallSetupError("not_found", "Phone number not found.", 404)
+    if number.status != "active" or not number.livekit_outbound_trunk_id:
+        raise CallSetupError(
+            "outbound_not_set_up",
+            "This number can't place calls yet. Add the carrier's outbound SIP address first.",
+            409,
+        )
+    if to == number.e164:
+        raise CallSetupError("invalid_number", "A number can't call itself.", 422)
+    if not within_calling_window(now, timezone):
+        start, end = CALLING_WINDOW
+        raise CallSetupError(
+            "outside_calling_hours",
+            f"Outgoing calls are allowed between {start:%H:%M} and {end:%H:%M} "
+            "in your business's time zone.",
+            409,
+        )
+    agent_id = agent_id or number.agent_id
+    if agent_id is None:
+        raise CallSetupError("no_agent", "Choose an agent to make the call.", 422)
+    row = (
+        await s.execute(
+            select(Agent, AgentVersion)
+            .join(AgentVersion, AgentVersion.id == Agent.published_version_id)
+            .where(Agent.id == agent_id, Agent.status == "active")
+        )
+    ).first()
+    if row is None:
+        raise CallSetupError("not_published", "Publish the agent before it makes calls.", 409)
+    agent, version = row
+    call_id = uuid.uuid4()
+    call = Call(
+        id=call_id,
+        organization_id=organization_id,
+        agent_id=agent.id,
+        agent_version_id=version.id,
+        direction="outbound",
+        channel="phone",
+        from_number=number.e164,
+        to_number=to,
+        room_name=room_name_for(call_id),
+        phone_number_id=number.id,
+        created_by_user_id=user_id,
+    )
+    s.add(call)
+    await s.flush()
+    return call
