@@ -78,6 +78,24 @@ class Settings(BaseSettings):
     recordings_egress_path: str = "/out"
     recordings_dir: str = ".recordings"
     recordings_enabled: bool = True  # needs the egress service (compose profile)
+    # Knowledge: embeddings (ollama = real local model; hashing = no-download stand-in),
+    # where uploads are kept, and limits.
+    embedding_provider: Literal["ollama", "hashing"] = "ollama"
+    embedding_model: str = "bge-m3"
+    embedding_dimensions: int = 1024
+    knowledge_dir: str = ".knowledge"
+    knowledge_max_upload_mb: int = 10
+    knowledge_worker_in_api: bool = True  # process documents inside the API process (dev)
+    # How similar a passage must be to the question to be used (cosine, 0..1). Empty =
+    # the default for the embedding provider. Tune with the knowledge test endpoint.
+    knowledge_min_similarity: float | None = None
+
+    @property
+    def effective_min_similarity(self) -> float:
+        if self.knowledge_min_similarity is not None:
+            return self.knowledge_min_similarity
+        return 0.15 if self.embedding_provider == "hashing" else 0.45
+
     test_call_token_ttl_minutes: int = Field(default=10, ge=1, le=60)
 
     # Speech. "local" = free open-source servers from compose.yaml (profile "speech").

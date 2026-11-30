@@ -13,6 +13,7 @@ Every failure path ends in something sensible to say. Internal errors are never 
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from typing import Any
 
 from voice_platform.agents.config_schema import AgentConfig, EscalationTrigger
 from voice_platform.runtime.confirmation import is_affirmative
+from voice_platform.runtime.knowledge import LOOKUP_TIMEOUT_S, Snippet, worth_looking_up
 from voice_platform.runtime.llm import (
     LLMError,
     LLMProvider,
@@ -155,6 +157,7 @@ class CallSession:
         self._silences = 0
         self._started_at: datetime | None = None
         self.ended = False
+        self._knowledge: list[Snippet] | None = None  # passages for the current turn
         self.tools, unavailable = registry.toolset(
             identity.organization_id, config.tools, always=["update_state"]
         )
@@ -242,10 +245,33 @@ class CallSession:
         self.state.last_user_affirmed = is_affirmative(text)
         self.history.append(Message(role="user", text=text))
 
+        self._knowledge = await self._look_up(text, events)
         reply = await self._reason(metrics, events)
         result = self._finish_turn(reply, metrics, events)
         metrics.total_ms = (time.perf_counter() - started) * 1000
         return result
+
+    async def _look_up(self, text: str, events: list[dict[str, Any]]) -> list[Snippet] | None:
+        lookup = self._services.get("knowledge")
+        if lookup is None or not self.config.knowledge_base_ids or not worth_looking_up(text):
+            return None
+        started = time.perf_counter()
+        try:
+            found: list[Snippet] = await asyncio.wait_for(
+                lookup.lookup(text), timeout=LOOKUP_TIMEOUT_S
+            )
+        except Exception as exc:  # slow or failed search: answer without it, never stall
+            events.append({"type": "knowledge_unavailable", "error": type(exc).__name__})
+            return None
+        events.append(
+            {
+                "type": "knowledge_search",
+                "ms": round((time.perf_counter() - started) * 1000, 1),
+                "hits": len(found),
+                "top_similarity": max((s.similarity for s in found), default=None),
+            }
+        )
+        return found
 
     async def _reason(self, metrics: TurnMetrics, events: list[dict[str, Any]]) -> str | None:
         """LLM <-> tools loop. Returns the text to say, or None after a failure."""
@@ -254,7 +280,11 @@ class CallSession:
         for _ in range(self.config.limits.max_tool_iterations_per_turn + 1):
             request = LLMRequest(
                 system=build_system_prompt(
-                    self.config, self.identity.agent_name, self.state, self._clock()
+                    self.config,
+                    self.identity.agent_name,
+                    self.state,
+                    self._clock(),
+                    self._knowledge,
                 ),
                 messages=tuple(trim_history(self.history)),
                 tier=tier,

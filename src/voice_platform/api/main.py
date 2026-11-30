@@ -5,6 +5,7 @@ Run locally:  uv run uvicorn voice_platform.api.main:create_app --factory --relo
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -12,13 +13,27 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
 from voice_platform import __version__
-from voice_platform.api import agents, auth, calls, health, members, organizations, telephony
+from voice_platform.api import (
+    agents,
+    auth,
+    calls,
+    health,
+    knowledge,
+    members,
+    organizations,
+    telephony,
+)
 from voice_platform.api.dependencies import CSRF_HEADER, SESSION_COOKIE
 from voice_platform.api.errors import install_error_handlers
 from voice_platform.identity.email import LocalDevEmailSender
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
 from voice_platform.infrastructure.health import LiveDependencyChecker
 from voice_platform.infrastructure.redis import create_redis
+from voice_platform.knowledge.processor import run_worker
+from voice_platform.knowledge.retrieval import KnowledgeRetriever
+from voice_platform.providers.embeddings.factory import build_embedding_provider
+from voice_platform.providers.llm.factory import build_llm_provider
+from voice_platform.providers.storage.local import LocalFileStore
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.shared.config import Environment, Settings, get_settings
 from voice_platform.shared.http_security import RateLimitMiddleware, SecurityHeadersMiddleware
@@ -39,6 +54,7 @@ def build_routes(app: FastAPI) -> None:
     app.include_router(agents.router)
     app.include_router(calls.router)
     app.include_router(telephony.router)
+    app.include_router(knowledge.router)
 
 
 def install_middleware(app: FastAPI, settings: Settings) -> None:
@@ -78,10 +94,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # A real email provider replaces this before staging (it refuses to run there).
         app.state.email_sender = LocalDevEmailSender(settings)
         app.state.telephony = LiveKitProvider(settings)
+        app.state.knowledge_store = LocalFileStore(settings.knowledge_dir)
+        embedder = build_embedding_provider(settings)
+        app.state.knowledge_retriever = KnowledgeRetriever(
+            app.state.sessionmaker, embedder, min_similarity=settings.effective_min_similarity
+        )
+        app.state.llm_provider = build_llm_provider(settings)
+        stop = asyncio.Event()
+        worker = (
+            asyncio.create_task(
+                run_worker(app.state.sessionmaker, app.state.knowledge_store, embedder, stop)
+            )
+            if settings.knowledge_worker_in_api
+            else None
+        )
         log.info("app.started", env=settings.app_env.value, version=__version__)
         try:
             yield
         finally:
+            stop.set()
+            if worker is not None:
+                await worker
             await redis.aclose()
             await engine.dispose()
             log.info("app.stopped")

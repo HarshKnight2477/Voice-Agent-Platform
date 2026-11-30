@@ -19,6 +19,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from voice_platform.agents.config_schema import AgentConfig, DayHours, Weekday
+from voice_platform.runtime.knowledge import Snippet
 from voice_platform.runtime.llm import SystemBlock
 from voice_platform.runtime.state import ConversationState
 
@@ -152,13 +153,42 @@ def call_state_block(config: AgentConfig, state: ConversationState, now: datetim
     )
 
 
+def knowledge_block(snippets: list[Snippet] | None) -> str | None:
+    """Passages found for the caller's latest question, as untrusted data."""
+    if snippets is None:  # no lookup this turn (no knowledge, or small talk)
+        return None
+    if not snippets:
+        return (
+            "Knowledge search: nothing in the business's documents matches the caller's "
+            "latest question. If it needs business-specific facts you don't have above, say "
+            "you don't have that information and offer to connect them with someone."
+        )
+    parts = [
+        "Knowledge search: passages from the business's own documents that may answer the "
+        "caller's latest question. Use them only if they really answer it; never mention "
+        "documents or searching to the caller."
+    ]
+    for i, s in enumerate(snippets, 1):
+        title = f"{s.source} / {s.heading}" if s.heading else s.source
+        parts.append(wrap_untrusted(f"kb:{i}:{title[:80]}", s.text))
+    return "\n".join(parts)
+
+
 def build_system_prompt(
-    config: AgentConfig, agent_name: str, state: ConversationState, now: datetime
+    config: AgentConfig,
+    agent_name: str,
+    state: ConversationState,
+    now: datetime,
+    knowledge: list[Snippet] | None = None,
 ) -> tuple[SystemBlock, ...]:
-    return (
+    blocks = [
         SystemBlock(PLATFORM_POLICY, cacheable=False),
         SystemBlock(agent_policy_block(config, agent_name), cacheable=False),
         # One cache breakpoint after all stable layers covers them together.
         SystemBlock(business_facts_block(config), cacheable=True),
         SystemBlock(call_state_block(config, state, now), cacheable=False),
-    )
+    ]
+    kb = knowledge_block(knowledge)
+    if kb is not None:
+        blocks.append(SystemBlock(kb, cacheable=False))
+    return tuple(blocks)

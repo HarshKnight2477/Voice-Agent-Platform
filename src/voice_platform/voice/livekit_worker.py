@@ -23,6 +23,7 @@ import asyncio
 import json
 import os
 import time
+import uuid
 from collections.abc import AsyncIterable
 from typing import Any
 
@@ -50,6 +51,8 @@ from voice_platform.calls.service import (
 )
 from voice_platform.infrastructure import models_registry  # noqa: F401  (all tables known to the ORM)
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
+from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
+from voice_platform.providers.embeddings.factory import build_embedding_provider
 from voice_platform.providers.llm.factory import build_llm_provider
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAction, TurnResult
@@ -147,6 +150,24 @@ def _sip_participant(ctx: JobContext) -> rtc.RemoteParticipant | None:
 def recording_key(loaded: LoadedCall) -> str:
     # Ids only: no names or numbers in file paths.
     return f"{loaded.organization_id.hex}/{loaded.call_id.hex}.ogg"
+
+
+def _knowledge_service(settings: Settings, sm: Any, loaded: LoadedCall) -> dict[str, Any]:
+    """Knowledge lookups for this call, if the agent version uses any knowledge bases."""
+    kb_ids = []
+    for raw in loaded.config.knowledge_base_ids:
+        try:
+            kb_ids.append(uuid.UUID(raw))
+        except ValueError:
+            continue
+    if not kb_ids:
+        return {}
+    retriever = KnowledgeRetriever(
+        sm,
+        build_embedding_provider(settings),
+        min_similarity=settings.effective_min_similarity,
+    )
+    return {"knowledge": CallKnowledge(retriever, loaded.organization_id, kb_ids)}
 
 
 _UNROUTED_MESSAGE = "Sorry, this number isn't taking calls right now. Please try again later."
@@ -254,7 +275,7 @@ async def entrypoint(ctx: JobContext) -> None:
         llm_provider,
         registry,
         ToolGateway(registry, recorder),
-        services={"message_sink": recorder},
+        services={"message_sink": recorder, **_knowledge_service(settings, sm, loaded)},
     )
     agent = PlatformAgent(runtime, recorder)
     adv = loaded.config.advanced
