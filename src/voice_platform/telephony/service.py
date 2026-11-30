@@ -12,6 +12,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -323,3 +324,117 @@ async def remove_number(
         assert number is not None
         number.deleted_at = _now()
         number.agent_id = None
+
+
+async def update_carrier(
+    sm: async_sessionmaker[AsyncSession],
+    telephony: TelephonyProvider,
+    box: SecretBox,
+    *,
+    org_id: uuid.UUID,
+    user_id: uuid.UUID,
+    carrier_id: uuid.UUID,
+    changes: dict[str, Any],
+) -> tuple[Carrier, list[PhoneNumber]]:
+    """Change a carrier's settings, then re-send every number on it to the media server so
+    the new credentials or addresses take effect. Fields absent from `changes` are kept;
+    passwords are replaced only when given (send an empty string to remove one)."""
+    async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
+        carrier = await s.scalar(
+            select(Carrier)
+            .where(Carrier.id == carrier_id, Carrier.deleted_at.is_(None))
+            .with_for_update()
+        )
+        if carrier is None:
+            raise TelephonySetupError("not_found", "Carrier not found.", 404)
+        if "name" in changes:
+            carrier.name = changes["name"]
+        if "auth_username" in changes:
+            carrier.auth_username = changes["auth_username"] or None
+        if "auth_password" in changes:
+            pw = changes["auth_password"]
+            carrier.auth_password_encrypted = box.encrypt(pw) if pw else None
+        if "allowed_addresses" in changes:
+            carrier.allowed_addresses = validate_addresses(list(changes["allowed_addresses"]))
+        if "outbound_address" in changes:
+            addr = changes["outbound_address"] or None
+            if addr is not None and not _SIP_HOST.match(addr):
+                raise TelephonySetupError(
+                    "invalid_address",
+                    "Outbound address must be a SIP host, e.g. sip.example.in:5060.",
+                    422,
+                )
+            carrier.outbound_address = addr
+        if "outbound_username" in changes:
+            carrier.outbound_username = changes["outbound_username"] or None
+        if "outbound_password" in changes:
+            pw = changes["outbound_password"]
+            carrier.outbound_password_encrypted = box.encrypt(pw) if pw else None
+        secured = (carrier.auth_username and carrier.auth_password_encrypted) or (
+            carrier.allowed_addresses
+        )
+        if not secured:
+            raise TelephonySetupError(
+                "carrier_unsecured",
+                "Keep a SIP username and password, or the carrier's IP addresses.",
+                422,
+            )
+        await s.flush()
+        await s.refresh(carrier)
+        number_ids = list(
+            await s.scalars(
+                select(PhoneNumber.id).where(
+                    PhoneNumber.carrier_id == carrier_id, PhoneNumber.deleted_at.is_(None)
+                )
+            )
+        )
+    updated = []
+    for nid in number_ids:
+        updated.append(
+            await retry_provisioning(
+                sm, telephony, box, org_id=org_id, user_id=user_id, number_id=nid
+            )
+        )
+        if carrier.outbound_address is None and updated[-1].livekit_outbound_trunk_id:
+            # Outbound calling was switched off: remove the route.
+            await _drop_outbound(sm, telephony, org_id, user_id, updated[-1])
+    return carrier, updated
+
+
+async def _drop_outbound(
+    sm: async_sessionmaker[AsyncSession],
+    telephony: TelephonyProvider,
+    org_id: uuid.UUID,
+    user_id: uuid.UUID,
+    number: PhoneNumber,
+) -> None:
+    trunk_id = number.livekit_outbound_trunk_id
+    assert trunk_id is not None
+    await telephony.deprovision_outbound_trunk(trunk_id)
+    async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
+        row = await s.get(PhoneNumber, number.id, with_for_update=True)
+        assert row is not None
+        row.livekit_outbound_trunk_id = None
+    number.livekit_outbound_trunk_id = None
+
+
+async def delete_carrier(s: AsyncSession, carrier_id: uuid.UUID) -> None:
+    carrier = await s.scalar(
+        select(Carrier)
+        .where(Carrier.id == carrier_id, Carrier.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if carrier is None:
+        raise TelephonySetupError("not_found", "Carrier not found.", 404)
+    in_use = await s.scalar(
+        select(PhoneNumber.id)
+        .where(PhoneNumber.carrier_id == carrier_id, PhoneNumber.deleted_at.is_(None))
+        .limit(1)
+    )
+    if in_use is not None:
+        raise TelephonySetupError(
+            "carrier_in_use", "Remove this carrier's phone numbers first.", 409
+        )
+    carrier.deleted_at = _now()
+    carrier.auth_password_encrypted = None  # don't keep secrets for a deleted carrier
+    carrier.outbound_password_encrypted = None

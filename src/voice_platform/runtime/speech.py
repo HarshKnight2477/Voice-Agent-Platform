@@ -31,3 +31,19 @@ def to_speech(text: str, max_chars: int = MAX_SPOKEN_CHARS) -> str:
     if ends:
         return cut[: ends[-1]].strip()
     return cut.rsplit(" ", 1)[0].rstrip(",;:") + "."
+
+
+# Speech-to-text models (Whisper especially) sometimes loop on noise or silence:
+# "All right. All right. All right. ..." A phrase repeated 3+ times in a row is collapsed
+# to one; nobody says the same sentence three times running on a phone call.
+_REPEATED_PHRASE = re.compile(r"(\b[^.!?,]{2,60}?[.!?,]?)(?:\s*\1){2,}", re.IGNORECASE)
+
+
+def clean_transcript(text: str) -> str:
+    out = " ".join(text.split())
+    for _ in range(3):  # nested loops ("ok. all right. ok. all right. ...")
+        collapsed = _REPEATED_PHRASE.sub(r"\1", out)
+        if collapsed == out:
+            break
+        out = collapsed
+    return out.strip()

@@ -36,7 +36,7 @@ from voice_platform.runtime.llm import (
     Usage,
 )
 from voice_platform.runtime.prompts import build_system_prompt
-from voice_platform.runtime.speech import to_speech
+from voice_platform.runtime.speech import clean_transcript, to_speech
 from voice_platform.runtime.state import ConversationState, EscalationStatus
 from voice_platform.shared.logging import get_logger
 from voice_platform.tools.base import ToolContext
@@ -194,6 +194,17 @@ class CallSession:
             return 0.0
         return (self._clock() - self._started_at).total_seconds()
 
+    def check_time_limit(self) -> TurnResult | None:
+        """For the transport's timer: the goodbye to say once the call is too long."""
+        if self.ended or self._elapsed_s() <= self.config.limits.max_call_seconds:
+            return None
+        self.ended = True
+        return TurnResult(
+            say=SAY_GOODBYE_TIME,
+            action=TurnAction.END_CALL,
+            events=[{"type": "call_time_limit"}],
+        )
+
     async def handle_silence(self) -> TurnResult:
         """Called by the transport when the caller has said nothing for a while."""
         self._silences += 1
@@ -212,7 +223,7 @@ class CallSession:
         started = time.perf_counter()
         metrics = TurnMetrics()
         events: list[dict[str, Any]] = [{"type": "user_turn", "chars": len(text)}]
-        text = text.strip()[:2000]
+        text = clean_transcript(text.strip()[:2000])
         self._silences = 0
 
         if self.ended:

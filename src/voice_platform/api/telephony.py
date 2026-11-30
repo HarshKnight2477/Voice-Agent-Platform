@@ -81,6 +81,18 @@ class CarrierCreate(BaseModel):
     outbound_password: str | None = Field(default=None, min_length=8, max_length=200)
 
 
+class CarrierUpdate(BaseModel):
+    """Only the fields you send change. Send "" for a password to remove it."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    auth_username: str | None = Field(default=None, max_length=100)
+    auth_password: str | None = Field(default=None, max_length=200)
+    allowed_addresses: list[str] | None = Field(default=None, max_length=20)
+    outbound_address: str | None = Field(default=None, max_length=255)
+    outbound_username: str | None = Field(default=None, max_length=100)
+    outbound_password: str | None = Field(default=None, max_length=200)
+
+
 class CarrierOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -196,6 +208,62 @@ async def list_carriers(
         data=[_carrier_out(c) for c in page],
         next_cursor=encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None,
     )
+
+
+@router.patch("/carriers/{carrier_id}")
+async def update_carrier(
+    carrier_id: uuid.UUID,
+    body: CarrierUpdate,
+    sm: SessionMaker,
+    meta: Meta,
+    settings: AppSettings,
+    telephony: Telephony,
+    ctx: AuthContext = require(Permission.PHONE_NUMBERS_MANAGE),
+) -> CarrierOut:
+    """Updates the carrier and re-sends its numbers to the media server. A number that
+    fails shows status "error" (retry it with POST /phone-numbers/{id}/retry)."""
+    changes = body.model_dump(exclude_unset=True)
+    for key in ("auth_password", "outbound_password"):
+        if changes.get(key) and len(changes[key]) < 8:
+            raise AppError(422, "weak_password", "SIP passwords need at least 8 characters.")
+    try:
+        carrier, numbers = await service.update_carrier(
+            sm,
+            telephony,
+            SecretBox.from_settings(settings),
+            org_id=ctx.organization_id,
+            user_id=ctx.user_id,
+            carrier_id=carrier_id,
+            changes=changes,
+        )
+    except service.TelephonySetupError as exc:
+        raise _err(exc) from None
+    async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        _audit(
+            s,
+            ctx,
+            meta,
+            "carrier.updated",
+            "carrier",
+            carrier_id,
+            {"fields": sorted(changes), "numbers_updated": len(numbers)},
+        )
+    return _carrier_out(carrier)
+
+
+@router.delete("/carriers/{carrier_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_carrier(
+    carrier_id: uuid.UUID,
+    sm: SessionMaker,
+    meta: Meta,
+    ctx: AuthContext = require(Permission.PHONE_NUMBERS_MANAGE),
+) -> None:
+    async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        try:
+            await service.delete_carrier(s, carrier_id)
+        except service.TelephonySetupError as exc:
+            raise _err(exc) from None
+        _audit(s, ctx, meta, "carrier.deleted", "carrier", carrier_id)
 
 
 # ---------------------------------------------------------------- phone numbers

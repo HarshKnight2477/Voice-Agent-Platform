@@ -349,3 +349,13 @@ async def test_outbound_greeting_introduces_the_business() -> None:
     assert "thanks for calling" not in greet.say.lower()
     s2, _, _, _ = session([], outbound_greeting="Hi, it's Joe's Diner about your booking.")
     assert s2.greeting(outbound=True).say.endswith("about your booking.")
+
+
+async def test_time_limit_check_for_the_transport_timer() -> None:
+    s, _, _, clock = session([], limits={"max_call_seconds": 60})
+    s.greeting()
+    assert s.check_time_limit() is None
+    clock.now += timedelta(seconds=61)
+    over = s.check_time_limit()
+    assert over is not None and over.action is TurnAction.END_CALL and over.say == SAY_GOODBYE_TIME
+    assert s.check_time_limit() is None  # said once

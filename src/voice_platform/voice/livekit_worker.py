@@ -108,7 +108,8 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
 
 
-server = AgentServer()
+# One process kept warm so the first call doesn't wait ~4 s for a process to start.
+server = AgentServer(num_idle_processes=1)
 server.setup_fnc = prewarm
 
 
@@ -129,6 +130,7 @@ _TRANSFER_FAILED_MESSAGE = (
     "I'm sorry, I couldn't reach anyone right now. I can take a message so they can call you back."
 )
 CALLEE_IDENTITY = "callee"
+SILENCE_SECONDS = 10.0
 
 
 def _sip_participant(ctx: JobContext) -> rtc.RemoteParticipant | None:
@@ -276,6 +278,8 @@ async def entrypoint(ctx: JobContext) -> None:
             },
             preemptive_generation={"enabled": False},
         ),
+        # After this long with nobody speaking, the caller is "away": re-prompt, then end.
+        user_away_timeout=SILENCE_SECONDS,
     )
 
     end_reason = {"value": "caller_hung_up", "status": "completed"}
@@ -344,12 +348,45 @@ async def entrypoint(ctx: JobContext) -> None:
     def _on_close(_: Any) -> None:  # caller hung up or the room went away
         closed.set()
 
+    async def _speak_runtime(result: TurnResult) -> None:
+        await recorder.record_turn(
+            None, result, turns=runtime.state.turns, intent=runtime.state.intent
+        )
+        if result.say:
+            await session.say(result.say, allow_interruptions=False, add_to_chat_ctx=False)
+        if result.action is not TurnAction.CONTINUE:
+            agent.pending_action = result
+
+    silence_task: dict[str, asyncio.Future[None]] = {}
+
+    async def _while_silent() -> None:
+        # Re-prompt every SILENCE_SECONDS while the caller stays quiet; the runtime decides
+        # when to give up (max_silence_reprompts) and returns END_CALL.
+        try:
+            while session.user_state == "away" and agent.pending_action is None:
+                if closed.is_set():
+                    return
+                await _speak_runtime(await runtime.handle_silence())
+                await asyncio.sleep(SILENCE_SECONDS)
+        except Exception as exc:
+            log.error("worker.silence_prompt_failed", error=type(exc).__name__)
+
+    @session.on("user_state_changed")
+    def _on_user_state(ev: Any) -> None:
+        running = silence_task.get("t")
+        if getattr(ev, "new_state", None) == "away" and (running is None or running.done()):
+            silence_task["t"] = asyncio.ensure_future(_while_silent())
+
     # Act on transfer / end-of-call decisions after the reply has been spoken.
     while not closed.is_set():
         try:
             await asyncio.wait_for(closed.wait(), timeout=0.25)
         except TimeoutError:
             pass
+        if agent.pending_action is None:
+            over = runtime.check_time_limit()  # the agent's maximum call length
+            if over is not None:
+                await _speak_runtime(over)
         action = agent.pending_action
         if action is None:
             continue

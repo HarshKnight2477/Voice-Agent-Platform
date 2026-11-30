@@ -125,3 +125,16 @@ def test_state_updates_are_bounded(bad: dict[str, object]) -> None:
 def test_legacy_temperature_setting_is_ignored() -> None:
     cfg = config(advanced={"llm": {"model": "balanced", "temperature": 0.7}})
     assert cfg.advanced.llm.effort == "low"
+
+
+def test_speech_to_text_repetition_loops_are_collapsed() -> None:
+    from voice_platform.runtime.speech import clean_transcript
+
+    assert (
+        clean_transcript("Okay. All right. All right. All right. All right.") == "Okay. All right."
+    )
+    loop = "I'm going to make a reservation. " * 5
+    assert clean_transcript(loop) == "I'm going to make a reservation."
+    # Ordinary speech, including a word said twice, is left alone.
+    assert clean_transcript("Yes yes, table for two please") == "Yes yes, table for two please"
+    assert clean_transcript("no, no. I said four") == "no, no. I said four"

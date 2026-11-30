@@ -131,7 +131,9 @@ services:
       WHISPER__TTL: "-1"            # keep the model loaded (no reload delay mid-call)
       WHISPER__COMPUTE_TYPE: int8   # fastest on CPU
       WHISPER__CPU_THREADS: "8"
-      _UNSTABLE_VAD_FILTER: "false" # LiveKit's VAD already trims silence
+      # Whisper's own silence filter stops it inventing words ("All right. All right...")
+      # from line noise; costs ~0.1 s per turn.
+      _UNSTABLE_VAD_FILTER: "true"
       ENABLE_UI: "false"
       LOG_LEVEL: info
     ports:

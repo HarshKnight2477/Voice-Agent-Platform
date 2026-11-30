@@ -287,3 +287,38 @@ async def test_recording_status_listen_and_download(
     h.client.cookies.clear()
     await signup(h, org="Other")
     assert (await h.client.get(f"/api/v1/calls/{call['call_id']}/recording")).status_code == 404
+
+
+async def test_carrier_update_resends_numbers_and_delete_needs_no_numbers(
+    h: Harness, fake: FakeTelephony
+) -> None:
+    headers, n, _ = await _setup(h)
+    carrier_id = n["carrier_id"]
+    sent = len(fake.outbound)
+    r = await h.client.patch(
+        f"/api/v1/carriers/{carrier_id}",
+        json={"outbound_password": "new-outbound-pass"},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    assert len(fake.outbound) == sent + 1
+    assert fake.outbound[-1].auth_password == "new-outbound-pass"
+    # Switching outbound off removes the route.
+    r = await h.client.patch(
+        f"/api/v1/carriers/{carrier_id}", json={"outbound_address": None}, headers=headers
+    )
+    assert r.json()["outbound_address"] is None and fake.removed_outbound
+    number = (await h.client.get(f"/api/v1/phone-numbers/{n['id']}")).json()
+    assert number["can_call_out"] is False
+    # Can't leave the carrier unsecured.
+    r = await h.client.patch(
+        f"/api/v1/carriers/{carrier_id}", json={"auth_password": ""}, headers=headers
+    )
+    assert r.status_code == 422 and r.json()["code"] == "carrier_unsecured"
+    # Delete is refused while a number uses it, then allowed.
+    r = await h.client.delete(f"/api/v1/carriers/{carrier_id}", headers=headers)
+    assert r.status_code == 409
+    await h.client.delete(f"/api/v1/phone-numbers/{n['id']}", headers=headers)
+    r = await h.client.delete(f"/api/v1/carriers/{carrier_id}", headers=headers)
+    assert r.status_code == 204
+    assert (await h.client.get("/api/v1/carriers")).json()["data"] == []
