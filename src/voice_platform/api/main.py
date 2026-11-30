@@ -22,6 +22,7 @@ from voice_platform.api import (
     members,
     organizations,
     telephony,
+    voices,
 )
 from voice_platform.api.dependencies import CSRF_HEADER, SESSION_COOKIE
 from voice_platform.api.errors import install_error_handlers
@@ -55,6 +56,7 @@ def build_routes(app: FastAPI) -> None:
     app.include_router(calls.router)
     app.include_router(telephony.router)
     app.include_router(knowledge.router)
+    app.include_router(voices.router)
 
 
 def install_middleware(app: FastAPI, settings: Settings) -> None:

@@ -69,6 +69,7 @@ class TemplateOut(BaseModel):
     name: str
     industry: str
     description: str
+    suggested_knowledge: list[str]
 
 
 class AgentCreate(BaseModel):
@@ -167,7 +168,13 @@ def _draft_out(d: AgentConfiguration) -> DraftOut:
 @router.get("/agent-templates")
 async def list_templates(_: AuthContext = require(Permission.AGENTS_READ)) -> list[TemplateOut]:
     return [
-        TemplateOut(key=t.key, name=t.name, industry=t.industry, description=t.description)
+        TemplateOut(
+            key=t.key,
+            name=t.name,
+            industry=t.industry,
+            description=t.description,
+            suggested_knowledge=list(t.suggested_knowledge),
+        )
         for t in TEMPLATES.values()
     ]
 

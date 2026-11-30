@@ -96,7 +96,9 @@ class BusinessInfo(_Strict):
 class VoiceSettings(_Strict):
     """Provider-neutral voice choice. Validated against real provider catalogs in Phase 3."""
 
-    provider: Literal["cartesia", "elevenlabs", "deepgram", "livekit_inference"] = "cartesia"
+    provider: Literal["local", "cartesia", "elevenlabs", "deepgram", "livekit_inference"] = (
+        "cartesia"
+    )
     voice_id: str = Field(default="", max_length=100)
     speaking_rate: float = Field(default=1.0, ge=0.7, le=1.3)
 
