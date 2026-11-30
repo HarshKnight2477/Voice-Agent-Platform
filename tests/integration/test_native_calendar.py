@@ -1,0 +1,162 @@
+"""The built-in booking calendar and the booking tools."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from voice_platform.agents.config_schema import AgentConfig
+from voice_platform.integrations.native_calendar import CalendarSettings, NativeCalendar
+from voice_platform.integrations.ports import BookingRequest, IntegrationError, SlotQuery
+from voice_platform.tools.scheduling import spoken_when
+
+pytestmark = pytest.mark.integration
+
+IST = ZoneInfo("Asia/Kolkata")
+# "Now" for every test: Monday 30 Nov 2026, 10:00 in India.
+NOW = datetime(2026, 11, 30, 10, 0, tzinfo=IST)
+TUESDAY = NOW.date() + timedelta(days=1)
+
+
+def config() -> AgentConfig:
+    return AgentConfig.model_validate(
+        {
+            "business": {
+                "name": "Sunrise Cafe",
+                "timezone": "Asia/Kolkata",
+                "hours": {
+                    d: [{"open": "12:00", "close": "15:00"}, {"open": "19:00", "close": "22:00"}]
+                    for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+                },
+            }
+        }
+    )
+
+
+async def new_org(owner_engine: AsyncEngine) -> uuid.UUID:
+    org = uuid.uuid4()
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO organizations (id, name, slug) VALUES (:id, :n, :s)"),
+            {"id": org, "n": "Cafe", "s": f"cafe-{org.hex[:8]}"},
+        )
+    return org
+
+
+def calendar(
+    sm: async_sessionmaker[AsyncSession], org: uuid.UUID, **settings: int
+) -> NativeCalendar:
+    return NativeCalendar(
+        sm, org, config(), CalendarSettings(**settings), clock=lambda: NOW.astimezone(UTC)
+    )
+
+
+def request(at: time, party: int = 2, name: str = "Raj", key: str | None = None) -> BookingRequest:
+    return BookingRequest(
+        kind="reservation",
+        starts_at=datetime.combine(TUESDAY, at, IST),
+        party_size=party,
+        customer_name=name,
+        customer_phone="+919811122233",
+        service="",
+        notes="",
+        call_id="call-1",
+        idempotency_key=key or uuid.uuid4().hex,
+    )
+
+
+async def test_free_slots_follow_opening_hours_and_notice(
+    app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
+) -> None:
+    cal = calendar(app_sessions, await new_org(owner_engine))
+    slots = await cal.find_slots(
+        SlotQuery("reservation", TUESDAY, time(19, 30), party_size=4), limit=20
+    )
+    starts = [s.starts_at.astimezone(IST).time() for s in slots]
+    assert starts[0] == time(19, 30)  # nearest to what the caller asked for first
+    assert time(20, 30) in starts and time(21, 0) not in starts  # 90 min must fit before 22:00
+    assert time(16, 0) not in starts  # closed between shifts
+    # Today: nothing earlier than an hour from now (min notice 60 min at 10:00).
+    today = await cal.find_slots(SlotQuery("reservation", NOW.date()), limit=50)
+    assert all(s.starts_at >= NOW + timedelta(minutes=60) for s in today)
+    with pytest.raises(IntegrationError) as past:
+        await cal.find_slots(SlotQuery("reservation", NOW.date() - timedelta(days=1)))
+    assert past.value.kind == "invalid"
+    with pytest.raises(IntegrationError, match="up to 10"):
+        await cal.find_slots(SlotQuery("reservation", TUESDAY, party_size=12))
+
+
+async def test_booking_is_idempotent_and_capacity_is_respected(
+    app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
+) -> None:
+    cal = calendar(app_sessions, await new_org(owner_engine), seats_per_slot=6)
+    first = await cal.book(request(time(19, 0), party=4, key="k1"))
+    again = await cal.book(request(time(19, 0), party=4, key="k1"))  # a retry
+    assert again.reference == first.reference
+    assert len(first.reference) == 6 and first.reference.isalnum()
+    with pytest.raises(IntegrationError) as full:
+        await cal.book(request(time(19, 30), party=4))  # overlaps 19:00-20:30, 8 > 6 seats
+    assert full.value.kind == "conflict"
+    ok = await cal.book(request(time(19, 30), party=2))  # 6 seats exactly
+    assert ok.party_size == 2
+    slots = await cal.find_slots(
+        SlotQuery("reservation", TUESDAY, time(19, 0), party_size=1), limit=50
+    )
+    assert time(19, 0) not in [s.starts_at.astimezone(IST).time() for s in slots]
+    with pytest.raises(IntegrationError, match="isn't one we take"):
+        await cal.book(request(time(19, 10)))  # not on the 30-minute grid
+
+
+async def test_two_callers_cannot_take_the_last_table(
+    app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
+) -> None:
+    cal = calendar(app_sessions, await new_org(owner_engine), seats_per_slot=4)
+    results = await asyncio.gather(
+        cal.book(request(time(13, 0), party=4, name="A")),
+        cal.book(request(time(13, 0), party=4, name="B")),
+        return_exceptions=True,
+    )
+    assert sum(1 for r in results if isinstance(r, IntegrationError) and r.kind == "conflict") == 1
+    assert sum(1 for r in results if not isinstance(r, Exception)) == 1
+
+
+async def test_cancel_and_reschedule_need_reference_and_name(
+    app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
+) -> None:
+    cal = calendar(app_sessions, await new_org(owner_engine))
+    b = await cal.book(request(time(12, 0), name="Priya Shah"))
+    with pytest.raises(IntegrationError) as wrong:
+        await cal.cancel(b.reference, "Someone Else")
+    assert wrong.value.kind == "not_found"
+    moved = await cal.reschedule(
+        b.reference.lower(), "priya shah", datetime.combine(TUESDAY, time(20, 0), IST)
+    )
+    assert moved.starts_at.astimezone(IST).time() == time(20, 0)
+    cancelled = await cal.cancel(b.reference, "Priya Shah")
+    assert cancelled.reference == b.reference
+    with pytest.raises(IntegrationError):
+        await cal.cancel(b.reference, "Priya Shah")  # already cancelled
+
+
+async def test_bookings_are_private_to_each_business(
+    app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
+) -> None:
+    a = calendar(app_sessions, await new_org(owner_engine))
+    b = calendar(app_sessions, await new_org(owner_engine))
+    booking = await a.book(request(time(12, 30), name="Raj"))
+    with pytest.raises(IntegrationError):
+        await b.cancel(booking.reference, "Raj")  # another business can't find it
+    # And another business's bookings don't use up this one's seats.
+    slots = await b.find_slots(SlotQuery("reservation", TUESDAY, time(12, 30)), limit=1)
+    assert slots[0].starts_at.astimezone(IST).time() == time(12, 30)
+
+
+def test_spoken_dates_and_times() -> None:
+    assert spoken_when("2026-12-01", "19:30") == "Tuesday 1 December at 7:30 pm"
+    assert spoken_when("2026-12-05", "12:00") == "Saturday 5 December at 12 pm"

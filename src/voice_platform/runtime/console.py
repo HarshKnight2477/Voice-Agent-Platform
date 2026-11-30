@@ -20,7 +20,7 @@ from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAct
 from voice_platform.shared.config import get_settings
 from voice_platform.shared.logging import configure_logging
 from voice_platform.tools.base import ToolContext
-from voice_platform.tools.builtin import BUILTIN_TOOLS
+from voice_platform.tools.catalog import PLATFORM_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
 
@@ -73,7 +73,7 @@ async def main() -> None:
                 )
             }
         )
-    registry = ToolRegistry(BUILTIN_TOOLS)
+    registry = ToolRegistry(PLATFORM_TOOLS)
     session = CallSession(
         SessionIdentity(
             uuid.uuid4(),

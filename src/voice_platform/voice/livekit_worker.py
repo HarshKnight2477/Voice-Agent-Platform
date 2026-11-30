@@ -51,6 +51,7 @@ from voice_platform.calls.service import (
 )
 from voice_platform.infrastructure import models_registry  # noqa: F401  (all tables known to the ORM)
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
+from voice_platform.integrations.resolve import scheduling_for
 from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
 from voice_platform.providers.embeddings.factory import build_embedding_provider
 from voice_platform.providers.llm.factory import build_llm_provider
@@ -59,7 +60,7 @@ from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAct
 from voice_platform.shared.config import Settings, get_settings
 from voice_platform.shared.logging import configure_logging, get_logger
 from voice_platform.telephony.ports import CallNotAnswered, TelephonyError
-from voice_platform.tools.builtin import BUILTIN_TOOLS
+from voice_platform.tools.catalog import PLATFORM_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
 from voice_platform.voice.speech_stack import build_fallback_tts, build_stt, build_tts
@@ -255,7 +256,7 @@ async def entrypoint(ctx: JobContext) -> None:
         await recorder.event(
             "outbound_answered", ring_seconds=round(time.perf_counter() - dial_started, 1)
         )
-    registry = ToolRegistry(BUILTIN_TOOLS)
+    registry = ToolRegistry(PLATFORM_TOOLS)
     llm_provider = build_llm_provider(settings)
     warm_up = getattr(llm_provider, "warm_up", None)
     if warm_up is not None:
@@ -275,7 +276,11 @@ async def entrypoint(ctx: JobContext) -> None:
         llm_provider,
         registry,
         ToolGateway(registry, recorder),
-        services={"message_sink": recorder, **_knowledge_service(settings, sm, loaded)},
+        services={
+            "message_sink": recorder,
+            "scheduling": await scheduling_for(sm, loaded.organization_id, loaded.config),
+            **_knowledge_service(settings, sm, loaded),
+        },
     )
     agent = PlatformAgent(runtime, recorder)
     adv = loaded.config.advanced

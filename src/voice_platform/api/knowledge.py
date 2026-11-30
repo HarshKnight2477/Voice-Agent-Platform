@@ -503,7 +503,7 @@ async def test_answer(
     """Ask an agent (its current draft) one question and see the answer and the passages it
     used. Uses the real model, so it reflects what a caller would hear."""
     from voice_platform.runtime.session import CallSession, SessionIdentity
-    from voice_platform.tools.builtin import BUILTIN_TOOLS
+    from voice_platform.tools.catalog import PLATFORM_TOOLS
     from voice_platform.tools.gateway import ToolGateway
     from voice_platform.tools.registry import ToolRegistry
 
@@ -537,7 +537,7 @@ async def test_answer(
         async def record(self, record: Any) -> None:
             return None
 
-    registry = ToolRegistry(BUILTIN_TOOLS)
+    registry = ToolRegistry(PLATFORM_TOOLS)
     session = CallSession(
         SessionIdentity(ctx.organization_id, agent.id, agent.id, agent.name, "knowledge-test"),
         config,
