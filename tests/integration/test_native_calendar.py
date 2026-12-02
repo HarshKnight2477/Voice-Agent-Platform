@@ -160,3 +160,64 @@ async def test_bookings_are_private_to_each_business(
 def test_spoken_dates_and_times() -> None:
     assert spoken_when("2026-12-01", "19:30") == "Tuesday 1 December at 7:30 pm"
     assert spoken_when("2026-12-05", "12:00") == "Saturday 5 December at 12 pm"
+
+
+async def test_restaurant_flow_books_the_built_in_calendar(
+    app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
+) -> None:
+    """Template reservation flow end to end: spoken answers -> exact readback -> yes ->
+    booking in the calendar; a full time is offered again instead of failing."""
+    from voice_platform.agents.templates import TEMPLATES
+    from voice_platform.providers.llm.scripted import ScriptedLLMProvider
+    from voice_platform.runtime.llm import LLMResponse, StopReason, Usage
+    from voice_platform.runtime.session import CallSession, SessionIdentity
+    from voice_platform.tools.catalog import PLATFORM_TOOLS
+    from voice_platform.tools.gateway import ToolGateway
+    from voice_platform.tools.registry import ToolRegistry
+
+    org = await new_org(owner_engine)
+    base = TEMPLATES["restaurant_receptionist"].build_config("Sunrise Cafe", "Asia/Kolkata")
+    cfg = AgentConfig.model_validate(
+        {**base.model_dump(mode="json"), "business": config().business.model_dump(mode="json")}
+    )
+    cal = calendar(app_sessions, org, seats_per_slot=4)
+    await cal.book(request(time(19, 0), party=4, name="Earlier Guest"))  # 19:00-20:30 is full
+    say = lambda t: LLMResponse(text=t, stop_reason=StopReason.END, usage=Usage(1, 1))  # noqa: E731
+    registry = ToolRegistry(PLATFORM_TOOLS)
+    s = CallSession(
+        SessionIdentity(org, uuid.uuid4(), uuid.uuid4(), "Desk", f"call-{uuid.uuid4().hex[:6]}"),
+        cfg,
+        ScriptedLLMProvider([say(f"q{i}") for i in range(12)]),
+        registry,
+        ToolGateway(registry),
+        services={"scheduling": cal},
+        clock=lambda: NOW.astimezone(UTC),
+    )
+    s.greeting()
+    await s.handle_user_turn("I'd like to book a table")
+    assert s.state.workflow_key == "reservation" and s.state.workflow_awaiting == "date"
+    await s.handle_user_turn("tomorrow")
+    assert s.state.slots["date"] == TUESDAY.isoformat()
+    await s.handle_user_turn("half past seven")
+    assert s.state.slots["time"] == "19:30"
+    await s.handle_user_turn("four of us")
+    r = await s.handle_user_turn("my name is Raj")
+    assert r.say.startswith("Just to confirm: a table for 4 on Tuesday 1 December at 7:30 pm")
+    r = await s.handle_user_turn("yes")
+    # 19:30 overlaps the full 19:00 booking: ask for another time, keep the other details.
+    assert s.state.workflow_status == "collecting" and "time" not in s.state.slots
+    assert s.state.slots["party_size"] == "4"
+    await s.handle_user_turn("8:30 pm then")
+    r = await s.handle_user_turn("yes please")
+    assert s.state.workflow_status == "done"
+    async with owner_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT customer_name, party_size, starts_at FROM bookings "
+                    "WHERE organization_id = :o AND customer_name = 'Raj'"
+                ),
+                {"o": org},
+            )
+        ).one()
+    assert row.party_size == 4 and row.starts_at.astimezone(IST).time() == time(20, 30)

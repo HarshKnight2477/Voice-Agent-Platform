@@ -146,3 +146,11 @@ async def test_code_words_the_readback_and_the_closing_and_keeps_the_action_tool
     r = await s.handle_user_turn("Yes")
     assert r.say.startswith("Someone will call back today.") and len(sink.saved) == 1
     assert "take_message" not in {t.name for t in llm.requests[-1].tools}
+
+
+async def test_cancelling_never_starts_a_booking_flow() -> None:
+    booking = {**CALLBACK, "key": "reservation", "name": "Table", "triggers": ["booking", "table"]}
+    s, _, _, _ = session([text("Sure, what's the reference?")], workflows=[booking])
+    s.greeting()
+    await s.handle_user_turn("I need to cancel my booking")
+    assert s.state.workflow_key is None

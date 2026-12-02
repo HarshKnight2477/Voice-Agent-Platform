@@ -69,7 +69,7 @@ def _booking_workflow(
     steps.append(
         {"slot": "customer_name", "question": "What name should I put it under?", "kind": "name"}
     )
-    args = {"date": "{date}", "time": "{time}", "name": "{customer_name}"}
+    args = {"date": "{date}", "time": "{time}", "customer_name": "{customer_name}"}
     if size_question:
         args["party_size"] = "{party_size}"
     return {

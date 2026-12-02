@@ -13,12 +13,15 @@ The model still words every sentence; it never decides the steps or triggers the
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Callable
 from datetime import date
 
 from voice_platform.agents.config_schema import Workflow, WorkflowStep
 from voice_platform.runtime.llm import ToolCall
 from voice_platform.runtime.state import ConversationState
+from voice_platform.runtime.when import parse_date, parse_time
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import CallToolCounters, Outcome, ToolGateway
 
@@ -41,10 +44,18 @@ def matches(workflow: Workflow, intent: str | None) -> bool:
     return any(t.lower() in goal or goal in t.lower() for t in workflow.triggers)
 
 
+_CHANGE_WORDS = frozenset({"cancel", "change", "reschedule", "move", "modify", "postpone"})
+
+
 def mentioned(workflow: Workflow, caller_text: str) -> bool:
     """The caller's own words name the task ("can someone call me back?"). Checked in code
-    so a flow starts even if the model forgets to record the caller's goal."""
+    so a flow starts even if the model forgets to record the caller's goal. A request to
+    cancel or change something never starts a flow that creates something."""
     said = " " + " ".join(re.findall(r"[a-z0-9']+", caller_text.lower())) + " "
+    if set(said.split()) & _CHANGE_WORDS and not any(
+        set(t.lower().split()) & _CHANGE_WORDS for t in workflow.triggers
+    ):
+        return False
     return any(
         f" {' '.join(re.findall(r'[a-z0-9]+', t.lower()))} " in said for t in workflow.triggers
     )
@@ -85,13 +96,8 @@ def extract(step: WorkflowStep, caller_text: str) -> str | None:
             if w in _WORD_NUMBERS:
                 return str(_WORD_NUMBERS[w])
         return None
-    if step.kind == "time":
-        m = re.search(
-            r"\b([01]?\d|2[0-3])([:.][0-5]\d)?\s*(am|pm|a\.m\.|p\.m\.)?\b|\b(noon|midnight)\b",
-            text,
-            re.IGNORECASE,
-        )
-        return m.group(0).replace(".", "").strip() if m else None
+    if step.kind == "time":  # parsed (words or digits) by check_answer
+        return text if len(text.split()) <= 12 else None
     if step.kind == "name":
         name = _NAME_LEAD.sub("", text).strip(" ,.")
         words = name.split()
@@ -105,8 +111,9 @@ def extract(step: WorkflowStep, caller_text: str) -> str | None:
     return text or None
 
 
-def check_answer(step: WorkflowStep, value: str) -> str | None:
-    """Normalised value, or None if it doesn't look like the kind of answer asked for."""
+def check_answer(step: WorkflowStep, value: str, today: date | None = None) -> str | None:
+    """Normalised value, or None if it doesn't look like the kind of answer asked for.
+    Dates become YYYY-MM-DD and times HH:MM, so actions get exact values."""
     v = value.strip()
     if not v:
         return None
@@ -117,17 +124,22 @@ def check_answer(step: WorkflowStep, value: str) -> str | None:
             return str(_WORD_NUMBERS[v.lower()])
         return v if _NUMBER.match(v) else None
     if step.kind == "time":
-        return v if _TIME.match(v) else None
+        at = parse_time(v)
+        return at.strftime("%H:%M") if at else None
     if step.kind == "date":
-        try:  # ISO dates are checked for real; spoken ones ("tomorrow", "5th Dec") pass
-            if re.match(r"^\d{4}-\d{2}-\d{2}$", v):
-                date.fromisoformat(v)
-            return v
-        except ValueError:
-            return None
+        day = parse_date(v, today or date.today())
+        return day.isoformat() if day else None
     if step.kind == "name":
         return v if 1 <= len(v) <= 100 and not any(ch.isdigit() for ch in v) else None
     return v
+
+
+def _error_code(content: str) -> str | None:
+    try:
+        data = json.loads(content)
+    except ValueError:
+        return None
+    return data.get("error") if isinstance(data, dict) else None
 
 
 def render(template: str, slots: dict[str, str]) -> str:
@@ -136,7 +148,11 @@ def render(template: str, slots: dict[str, str]) -> str:
 
 class WorkflowRunner:
     def __init__(
-        self, workflows: list[Workflow], gateway: ToolGateway, counters: CallToolCounters
+        self,
+        workflows: list[Workflow],
+        gateway: ToolGateway,
+        counters: CallToolCounters,
+        today: Callable[[], date] = date.today,
     ) -> None:
         self._workflows = {w.key: w for w in workflows}
         self._gateway = gateway
@@ -144,6 +160,7 @@ class WorkflowRunner:
         # The answer taken from the caller's own words this turn. It wins over whatever the
         # model records for the same detail in this turn (models mangle spoken numbers).
         self._captured: dict[str, str] = {}
+        self._today = today
 
     def active(self, state: ConversationState) -> Workflow | None:
         return self._workflows.get(state.workflow_key or "")
@@ -193,9 +210,10 @@ class WorkflowRunner:
         if step is None or state.slots.get(step.slot):
             return
         value = extract(step, caller_text)
-        if value is not None and check_answer(step, value) is not None:
-            self._captured = {step.slot: value}
-            state.slots = {**state.slots, step.slot: value}
+        clean = check_answer(step, value, self._today()) if value is not None else None
+        if clean is not None:
+            self._captured = {step.slot: clean}
+            state.slots = {**state.slots, step.slot: clean}
 
     async def advance(self, ctx: ToolContext, events: list[dict[str, object]]) -> None:
         state = ctx.state
@@ -220,7 +238,7 @@ class WorkflowRunner:
             raw = state.slots.get(step.slot)
             if raw is None:
                 continue
-            clean = check_answer(step, raw)
+            clean = check_answer(step, raw, self._today())
             if clean is None:
                 state.slots = {k: v for k, v in state.slots.items() if k != step.slot}
                 events.append({"type": "workflow_invalid_answer", "slot": step.slot})
@@ -266,6 +284,24 @@ class WorkflowRunner:
             )
         elif result.outcome is Outcome.OK:
             self._finish(state, wf, f"Done. Result: {result.result.content[:300]}", events)
+        elif (
+            result.outcome is Outcome.FAILED
+            and _error_code(result.result.content)
+            in (
+                "conflict",
+                "invalid",
+            )
+            and any(s.slot == "time" for s in wf.steps)
+        ):
+            # The time isn't free (or isn't bookable): ask for another one, keep the rest.
+            state.slots = {k: v for k, v in state.slots.items() if k != "time"}
+            state.pending_confirmation = None
+            state.workflow_status = "collecting"
+            state.workflow_awaiting = "time"
+            state.workflow_note = (
+                "That time isn't available. Find free times on that day with the "
+                "availability tool, offer two of them, and ask which one suits the caller."
+            )
         else:
             state.workflow_status = "unavailable"
             state.workflow_note = (

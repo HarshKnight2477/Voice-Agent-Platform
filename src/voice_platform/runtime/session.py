@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from voice_platform.agents.config_schema import AgentConfig, EscalationTrigger
 from voice_platform.runtime.confirmation import is_affirmative
@@ -155,7 +156,12 @@ class CallSession:
         self.state = ConversationState(required_slots=required_slots or [])
         self.history: list[Message] = []
         self._counters = CallToolCounters()
-        self._workflows = WorkflowRunner(config.workflows, gateway, self._counters)
+        self._workflows = WorkflowRunner(
+            config.workflows,
+            gateway,
+            self._counters,
+            today=lambda: self._clock().astimezone(ZoneInfo(config.business.timezone)).date(),
+        )
         self._silences = 0
         self._started_at: datetime | None = None
         self.ended = False
