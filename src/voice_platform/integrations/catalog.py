@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from voice_platform.integrations.custom_api import CustomApiSecrets, CustomApiSettings
 from voice_platform.integrations.google_calendar import GoogleSecrets, GoogleSettings
+from voice_platform.integrations.mcp_tools import McpServerSecrets, McpServerSettings
 
 Capability = Literal["scheduling", "sms", "email", "custom_tools", "mcp_tools"]
 AuthType = Literal["none", "api_key", "oauth2", "credentials"]
@@ -144,6 +145,17 @@ PROVIDERS: dict[str, ProviderInfo] = {
             "api_key",
             CustomApiSecrets,
             CustomApiSettings,
+            single=False,
+        ),
+        ProviderInfo(
+            "mcp_server",
+            "MCP server",
+            "Use tools from a Model Context Protocol server. Only the tools you approve are "
+            "used, and anything that changes data needs the caller's yes.",
+            ("mcp_tools",),
+            "api_key",
+            McpServerSecrets,
+            McpServerSettings,
             single=False,
         ),
         ProviderInfo(

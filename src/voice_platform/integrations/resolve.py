@@ -123,3 +123,41 @@ def _reauth(sm: async_sessionmaker[AsyncSession], org: uuid.UUID, integration_id
                 row.last_error = reason[:300]
 
     return mark
+
+
+async def mcp_tools_for(
+    box: SecretBox,
+    organization_id: uuid.UUID,
+    integrations: list[Integration],
+    reserved: set[str],
+    connector_factory: Any = None,
+) -> list[ToolDefinition]:
+    """Approved tools from the business's MCP servers. A server that is down or slow is
+    skipped (logged); the call goes on with everything else."""
+    from voice_platform.integrations import mcp_tools
+    from voice_platform.shared.logging import get_logger
+
+    log = get_logger(__name__)
+    make = connector_factory or mcp_tools.SdkConnector
+    tools: list[ToolDefinition] = []
+    taken = set(reserved)
+    for row in integrations:
+        if row.provider != "mcp_server":
+            continue
+        settings = mcp_tools.McpServerSettings.model_validate(row.settings)
+        secrets = mcp_tools.McpServerSecrets.model_validate(
+            json.loads(box.decrypt(row.credentials_encrypted)) if row.credentials_encrypted else {}
+        )
+        connector = make(settings.url, secrets.bearer_token)
+        try:
+            listed = await connector.list_tools()
+        except Exception as exc:
+            log.warning("mcp.list_failed", integration_id=str(row.id), error=type(exc).__name__)
+            continue
+        built, skipped = mcp_tools.build_tools(organization_id, settings, connector, listed, taken)
+        if skipped:
+            log.info("mcp.tools_skipped", integration_id=str(row.id), skipped=skipped)
+        for tool in built:
+            taken.add(tool.name)
+            tools.append(tool)
+    return tools

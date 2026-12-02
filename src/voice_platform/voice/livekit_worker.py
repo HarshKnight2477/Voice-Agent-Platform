@@ -54,6 +54,7 @@ from voice_platform.infrastructure.database import create_engine, create_session
 from voice_platform.integrations.resolve import (
     active_integrations,
     custom_tools,
+    mcp_tools_for,
     scheduling_for,
 )
 from voice_platform.integrations.service import messaging_for
@@ -263,17 +264,15 @@ async def entrypoint(ctx: JobContext) -> None:
             "outbound_answered", ring_seconds=round(time.perf_counter() - dial_started, 1)
         )
     integrations = await active_integrations(sm, loaded.organization_id)
-    registry = ToolRegistry(
-        [
-            *PLATFORM_TOOLS,
-            *custom_tools(
-                SecretBox.from_settings(settings),
-                loaded.organization_id,
-                integrations,
-                {t.name for t in PLATFORM_TOOLS},
-            ),
-        ]
+    box = SecretBox.from_settings(settings)
+    own = custom_tools(box, loaded.organization_id, integrations, {t.name for t in PLATFORM_TOOLS})
+    external = await mcp_tools_for(
+        box,
+        loaded.organization_id,
+        integrations,
+        {t.name for t in (*PLATFORM_TOOLS, *own)},
     )
+    registry = ToolRegistry([*PLATFORM_TOOLS, *own, *external])
     llm_provider = build_llm_provider(settings)
     warm_up = getattr(llm_provider, "warm_up", None)
     if warm_up is not None:
