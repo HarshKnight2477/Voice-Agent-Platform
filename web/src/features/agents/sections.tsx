@@ -6,13 +6,13 @@
  * Plain business language; technical controls appear only in Advanced mode.
  */
 
-import { Pause, Play, Plus, X } from "lucide-react";
+import { Pause, Play, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Alert, Badge, Card } from "@/components/ui/card";
+import { Alert, Badge, Card, Skeleton } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import type { AgentConfig } from "@/features/agents/api";
-import { useKnowledgeBases, useVoices } from "@/features/agents/api";
+import { type ToolInfo, useKnowledgeBases, useToolCatalog, useVoices } from "@/features/agents/api";
 import { api } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
 
@@ -84,8 +84,23 @@ export function BusinessSection({ config, update }: SectionProps) {
       </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Opening hours</legend>
-        <p className="text-sm text-muted">The agent answers &ldquo;are you open?&rdquo; from these, never by guessing.</p>
-        <div className="divide-y divide-border rounded-md border border-border">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted">The agent answers &ldquo;are you open?&rdquo; from these, never by guessing.</p>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              const first = DAYS.map(([d]) => hours[d]).find((r) => r && r.length) ?? [{ open: "09:00", close: "18:00" }];
+              setBusiness({
+                hours: Object.fromEntries(DAYS.map(([d]) => [d, first])) as AgentConfig["business"]["hours"],
+              });
+            }}
+          >
+            Same hours every day
+          </Button>
+        </div>
+        <div className="divide-y divide-border rounded-lg border border-border">
           {DAYS.map(([day, label]) => {
             const ranges = hours[day] ?? [];
             const open = ranges.length > 0;
@@ -248,7 +263,7 @@ function ChoiceCard({
   return (
     <label
       className={cn(
-        "flex cursor-pointer gap-3 rounded-md border p-3 text-sm",
+        "flex cursor-pointer gap-3 rounded-lg border p-3 text-sm transition-colors",
         checked ? "border-primary bg-primary/5" : "border-border hover:bg-surface-2",
       )}
     >
@@ -305,7 +320,7 @@ export function VoiceSection({ config, update }: SectionProps) {
             <div
               key={voice.id}
               className={cn(
-                "flex items-center justify-between gap-2 rounded-md border p-3",
+                "flex items-center justify-between gap-2 rounded-lg border p-3 transition-colors",
                 selected ? "border-primary bg-primary/5" : "border-border",
               )}
             >
@@ -381,7 +396,7 @@ export function KnowledgeSection({ config, update, suggestions = [] }: SectionPr
         <ul className="space-y-2">
           {kbs.data.data.map((kb) => (
             <li key={kb.id}>
-              <label className="flex items-center gap-3 rounded-md border border-border p-3 text-sm">
+              <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3 text-sm hover:bg-surface-2">
                 <input type="checkbox" checked={selected.has(kb.id)} onChange={() => toggle(kb.id)} />
                 <span className="font-medium">{kb.name}</span>
                 {kb.description && <span className="text-muted">{kb.description}</span>}
@@ -425,48 +440,68 @@ const TOOL_LABELS: Record<string, string> = {
   send_property_details: "Send property details",
   get_order_status: "Check order status",
 };
-const BUILT_IN = new Set(["get_hours", "take_message", "transfer_to_human"]);
 
+/** Everything the agent may do: each capability is a switch. Turning one on grants exactly
+ *  the permissions it needs (the platform checks them on every use). */
 export function CapabilitiesSection({ config, update }: SectionProps) {
-  const tools = config.tools ?? [];
-  const [removed, setRemoved] = useState<typeof tools>([]);
-  const remove = (name: string) => {
-    setRemoved((r) => [...r, ...tools.filter((t) => t.name === name)]);
-    update((c) => ({ ...c, tools: (c.tools ?? []).filter((t) => t.name !== name) }));
-  };
-  const restore = (name: string) => {
-    const tool = removed.find((t) => t.name === name);
-    if (!tool) return;
-    setRemoved((r) => r.filter((t) => t.name !== name));
-    update((c) => ({ ...c, tools: [...(c.tools ?? []), tool] }));
-  };
+  const catalog = useToolCatalog();
+  const granted = new Map((config.tools ?? []).map((t) => [t.name, t]));
+  const toggle = (tool: ToolInfo) =>
+    update((c) => {
+      const tools = c.tools ?? [];
+      return granted.has(tool.name)
+        ? { ...c, tools: tools.filter((t) => t.name !== tool.name) }
+        : { ...c, tools: [...tools, { name: tool.name, scopes: tool.scopes }] };
+    });
+  const known = new Set(catalog.data?.map((t) => t.name));
+  const unknown = [...granted.keys()].filter((n) => catalog.data && !known.has(n));
+  const groups: [string, ToolInfo[]][] = [
+    ["Answer and hand over", (catalog.data ?? []).filter((t) => ["get_hours", "take_message", "transfer_to_human"].includes(t.name))],
+    ["Bookings and appointments", (catalog.data ?? []).filter((t) => t.source === "platform" && /reservation|appointment|availability/.test(t.name))],
+    ["Messages", (catalog.data ?? []).filter((t) => t.name === "send_confirmation")],
+    ["Your connected systems", (catalog.data ?? []).filter((t) => t.source !== "platform")],
+  ];
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <p className="text-sm text-muted">
-        What the agent is allowed to do. Each action is checked by the platform before it runs, and anything that changes
-        something (a booking, a message) is confirmed with the caller first.
+        Switch on what this agent is allowed to do. Every action is checked by the platform before it runs, and
+        anything that changes something (a booking, a message) is read back to the caller for a yes first.
       </p>
-      <ul className="space-y-2">
-        {tools.map((t) => (
-          <li key={t.name} className="flex items-center justify-between rounded-md border border-border p-3 text-sm">
-            <span>
-              {TOOL_LABELS[t.name] ?? t.name}{" "}
-              {!BUILT_IN.has(t.name) && <Badge tone="warning">Needs a connected system</Badge>}
-            </span>
-            <Button type="button" variant="ghost" onClick={() => remove(t.name)} aria-label={`Turn off ${TOOL_LABELS[t.name] ?? t.name}`}>
-              <X className="size-4" />
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {removed.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {removed.map((t) => (
-            <Button key={t.name} type="button" variant="secondary" onClick={() => restore(t.name)}>
-              <Plus className="size-4" /> {TOOL_LABELS[t.name] ?? t.name}
-            </Button>
-          ))}
-        </div>
+      {catalog.isLoading && <Skeleton className="h-40" />}
+      {groups.map(([title, tools]) =>
+        tools.length === 0 ? null : (
+          <fieldset key={title} className="space-y-2">
+            <legend className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">{title}</legend>
+            {tools.map((tool) => {
+              const on = granted.has(tool.name);
+              return (
+                <label
+                  key={tool.name}
+                  className={cn(
+                    "flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm transition-colors",
+                    on ? "border-primary/50 bg-primary-soft/40" : "border-border hover:bg-surface-2",
+                  )}
+                >
+                  <input type="checkbox" className="mt-0.5" checked={on} onChange={() => toggle(tool)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="font-medium">{TOOL_LABELS[tool.name] ?? tool.name.replace(/_/g, " ")}</span>{" "}
+                    {tool.asks_caller_first && <Badge tone="primary">Asks the caller first</Badge>}{" "}
+                    {!tool.ready && <Badge tone="warning">{tool.needs ?? "Needs setup"}</Badge>}
+                    {tool.source !== "platform" && (
+                      <span className="mt-0.5 block text-xs text-muted">{tool.description}</span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+        ),
+      )}
+      {unknown.length > 0 && (
+        <Alert tone="warning">
+          Not available yet (needs a system this platform can&apos;t reach): {unknown.map((n) => TOOL_LABELS[n] ?? n).join(", ")}.
+          The agent offers a message or a person instead.
+        </Alert>
       )}
     </div>
   );
@@ -488,7 +523,7 @@ export function RulesSection({ config, update }: SectionProps) {
       <p className="text-sm text-muted">Rules the agent always follows, e.g. &ldquo;Groups over 10 need a callback.&rdquo;</p>
       <ul className="space-y-2">
         {rules.map((r, i) => (
-          <li key={`${i}-${r}`} className="flex items-start justify-between gap-2 rounded-md border border-border p-3 text-sm">
+          <li key={`${i}-${r}`} className="flex items-start justify-between gap-2 rounded-lg border border-border p-3 text-sm">
             <span>{r}</span>
             <Button
               type="button"

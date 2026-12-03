@@ -131,7 +131,6 @@ TEMPLATES: dict[str, Template] = {
                 ],
                 "tools": [
                     {"name": "get_hours"},
-                    {"name": "get_menu"},
                     {"name": "check_availability", "scopes": ["reservations:read"]},
                     {"name": "create_reservation", "scopes": ["reservations:create"]},
                     {"name": "cancel_reservation", "scopes": ["reservations:cancel"]},

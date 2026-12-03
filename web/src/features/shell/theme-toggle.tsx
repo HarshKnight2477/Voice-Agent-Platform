@@ -2,6 +2,7 @@
 
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
+import { cn } from "@/lib/cn";
 
 type Theme = "system" | "light" | "dark";
 const order: Theme[] = ["system", "light", "dark"];
@@ -13,7 +14,7 @@ function apply(theme: Theme) {
 }
 
 /** System by default; the choice is a per-browser convenience (localStorage). */
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string }) {
   const [theme, setTheme] = useState<Theme>("system");
   useEffect(() => {
     let saved: Theme = "system";
@@ -37,7 +38,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={next}
-      className="inline-flex size-9 items-center justify-center rounded-md text-muted hover:bg-surface-2"
+      className={cn("inline-flex size-9 items-center justify-center rounded-lg", className ?? "text-muted hover:bg-surface-2")}
       aria-label={`Theme: ${theme}. Switch theme`}
       title={`Theme: ${theme}`}
     >

@@ -1,14 +1,42 @@
 "use client";
 
+import {
+  Building2,
+  Car,
+  ConciergeBell,
+  HeartPulse,
+  Home,
+  Scissors,
+  ShieldCheck,
+  ShoppingBag,
+  Smile,
+  Utensils,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Alert, Card, Skeleton } from "@/components/ui/card";
+import { Alert, Card, PageHeader, Skeleton } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/field";
 import { useOrgKey, useTemplates } from "@/features/agents/queries";
 import { api, ApiError, unwrap } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
+
+const ICONS: Record<string, LucideIcon> = {
+  general: ConciergeBell,
+  restaurant: Utensils,
+  dental: Smile,
+  healthcare: HeartPulse,
+  insurance: ShieldCheck,
+  real_estate: Home,
+  hotel: Building2,
+  salon: Scissors,
+  home_services: Wrench,
+  automotive: Car,
+  retail: ShoppingBag,
+};
 
 export default function NewAgentPage() {
   const router = useRouter();
@@ -16,7 +44,7 @@ export default function NewAgentPage() {
   const qc = useQueryClient();
   const org = useOrgKey();
   const [template, setTemplate] = useState("generic_receptionist");
-  const [name, setName] = useState("Front desk");
+  const [name, setName] = useState("Receptionist");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -35,59 +63,73 @@ export default function NewAgentPage() {
   }
 
   return (
-    <form className="space-y-6" onSubmit={create}>
-      <div>
-        <h1 className="text-2xl font-semibold">New agent</h1>
-        <p className="text-sm text-muted">Start from a template for your kind of business. You can change everything later.</p>
-      </div>
+    <form className="space-y-8 pb-24" onSubmit={create}>
+      <PageHeader
+        eyebrow="New agent"
+        title="What kind of business is it for?"
+        description="Pick the closest template. It sets up sensible rules, questions and safety checks for your industry; you can change everything afterwards."
+      />
       {error && <Alert>{error}</Alert>}
       <fieldset>
-        <legend className="mb-3 text-sm font-medium">Template</legend>
+        <legend className="sr-only">Template</legend>
         {templates.isLoading ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Skeleton className="h-24" />
-            <Skeleton className="h-24" />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-28" />
+            ))}
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {templates.data?.map((t) => (
-              <label
-                key={t.key}
-                className={cn(
-                  "flex cursor-pointer gap-3 rounded-lg border bg-surface p-4",
-                  template === t.key ? "border-primary ring-1 ring-primary" : "border-border hover:border-muted",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="template"
-                  value={t.key}
-                  checked={template === t.key}
-                  onChange={() => {
-                    setTemplate(t.key);
-                    setName(t.name);
-                  }}
-                  className="mt-1"
-                />
-                <span>
-                  <span className="block font-medium">{t.name}</span>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {templates.data?.map((t) => {
+              const Icon = ICONS[t.industry] ?? ConciergeBell;
+              const selected = template === t.key;
+              return (
+                <label
+                  key={t.key}
+                  className={cn(
+                    "relative flex cursor-pointer flex-col gap-2 rounded-xl border bg-surface p-4 shadow-card transition-colors",
+                    selected ? "border-primary ring-2 ring-primary/25" : "border-border hover:border-primary/40",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="template"
+                    value={t.key}
+                    checked={selected}
+                    onChange={() => {
+                      setTemplate(t.key);
+                      setName(t.name);
+                    }}
+                    className="sr-only"
+                  />
+                  <span
+                    className={cn(
+                      "flex size-10 items-center justify-center rounded-lg",
+                      selected ? "bg-primary text-primary-fg" : "bg-primary-soft text-primary",
+                    )}
+                  >
+                    <Icon className="size-5" aria-hidden />
+                  </span>
+                  <span className="font-medium">{t.name}</span>
                   <span className="text-sm text-muted">{t.description}</span>
-                </span>
-              </label>
-            ))}
+                </label>
+              );
+            })}
           </div>
         )}
       </fieldset>
-      <Card className="flex flex-wrap items-end gap-4">
-        <div className="min-w-64 flex-1">
-          <Field label="Agent name" hint="Only you see this.">
-            {(p) => <Input {...p} value={name} required maxLength={120} onChange={(e) => setName(e.target.value)} />}
-          </Field>
-        </div>
-        <Button type="submit" loading={busy}>
-          Continue
-        </Button>
-      </Card>
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface/95 backdrop-blur md:left-64">
+        <Card className="mx-auto flex max-w-6xl flex-wrap items-end gap-4 rounded-none border-0 bg-transparent px-4 py-4 shadow-none md:px-10">
+          <div className="min-w-64 flex-1">
+            <Field label="Agent name" hint="Only you see this.">
+              {(p) => <Input {...p} value={name} required maxLength={120} onChange={(e) => setName(e.target.value)} />}
+            </Field>
+          </div>
+          <Button type="submit" size="lg" loading={busy}>
+            Continue
+          </Button>
+        </Card>
+      </div>
     </form>
   );
 }

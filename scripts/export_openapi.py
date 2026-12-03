@@ -1,6 +1,6 @@
 """Write the API's OpenAPI spec to web/openapi.json (input for the typed web client).
 
-  uv run python scripts/export_openapi.py      (or, from web/: pnpm api:types)
+uv run python scripts/export_openapi.py      (or, from web/: pnpm api:types)
 """
 
 import json

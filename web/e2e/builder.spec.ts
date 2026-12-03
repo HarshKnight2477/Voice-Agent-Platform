@@ -9,20 +9,20 @@ test("a new business creates, sets up and publishes an agent", async ({ page }) 
   await page.getByLabel("Password").fill("a-long-e2e-password-1");
   await page.getByRole("button", { name: "Create account" }).click();
 
-  await expect(page.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
-  await expect(page.getByText("No agents yet")).toBeVisible();
-  await page.getByRole("link", { name: "Create your first agent" }).click();
+  // A new business goes straight to picking a template.
+  await expect(page.getByRole("heading", { name: "What kind of business is it for?" })).toBeVisible();
 
   await page.getByText("Salon & Spa Booking").click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Business" })).toBeVisible();
+  await page.waitForURL(/\/setup\?step=0/);
+  await expect(page.getByRole("heading", { name: "Business", level: 1, exact: true })).toBeVisible();
   await expect(page.getByLabel("Business name")).toHaveValue("Glow Salon");
   await page.getByRole("checkbox", { name: "Saturday" }).check();
 
   const expected = ["Purpose", "Personality", "Voice", "Knowledge", "Capabilities", "Business rules", "Human handoff", "Phone number", "Test", "Publish"];
   for (const title of expected) {
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: title, level: 1, exact: true })).toBeVisible();
     if (title === "Voice") {
       await expect(page.getByText("Ananya")).toBeVisible(); // Hindi voices offered
       await page.getByRole("radio").first().check();

@@ -9,7 +9,8 @@ import {
 import { cn } from "@/lib/cn";
 
 const control =
-  "w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-text " +
+  "w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text shadow-sm transition-colors " +
+  "hover:border-muted/50 focus:border-primary " +
   "placeholder:text-muted aria-[invalid=true]:border-danger disabled:opacity-60";
 
 interface FieldProps {
@@ -44,7 +45,7 @@ export function Field({ label, hint, error, children }: FieldProps) {
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, ...props }, ref) {
-    return <input ref={ref} className={cn(control, "h-9", className)} {...props} />;
+    return <input ref={ref} className={cn(control, "h-10", className)} {...props} />;
   },
 );
 
@@ -56,6 +57,6 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(
   function Select({ className, ...props }, ref) {
-    return <select ref={ref} className={cn(control, "h-9", className)} {...props} />;
+    return <select ref={ref} className={cn(control, "h-10", className)} {...props} />;
   },
 );

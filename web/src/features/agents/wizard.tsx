@@ -28,10 +28,16 @@ import {
   VoiceSection,
   type SectionProps,
 } from "@/features/agents/sections";
+import { AgentAvatar } from "@/components/brand/agent-avatar";
 import { TestCall } from "@/features/agents/test-call";
 import { WorkflowsSection } from "@/features/agents/workflows-section";
 import { api, ApiError, unwrap } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
+
+interface Tested {
+  versionId: string;
+  revision: number;
+}
 
 interface Step {
   key: string;
@@ -73,6 +79,8 @@ export function Wizard({ agentId }: { agentId: string }) {
   const [dirty, setDirty] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The version made for testing, and the draft revision it was made from.
+  const [tested, setTested] = useState<Tested | null>(null);
   const step = Math.min(Math.max(Number(params.get("step") ?? 0), 0), STEPS.length - 1);
 
   useEffect(() => {
@@ -139,63 +147,102 @@ export function Wizard({ agentId }: { agentId: string }) {
     rules: <RulesSection {...props} />,
     handoff: <HandoffSection {...props} />,
     phone: <PhoneStep agentId={agentId} />,
-    test: <TestStep agentId={agentId} beforeStart={persist} />,
-    publish: <PublishStep agentId={agentId} beforePublish={persist} onDone={() => router.push(`/agents/${agentId}`)} />,
+    test: (
+      <TestStep
+        agentId={agentId}
+        beforeStart={persist}
+        revision={revision}
+        tested={tested}
+        onTested={setTested}
+      />
+    ),
+    publish: (
+      <PublishStep
+        agentId={agentId}
+        beforePublish={persist}
+        revision={revision}
+        tested={tested}
+        onDone={() => router.push(`/agents/${agentId}`)}
+      />
+    ),
   };
 
+  const progress = Math.round((step / (STEPS.length - 1)) * 100);
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm text-muted">
-            Setting up <span className="font-medium text-text">{agent.data.name}</span>
-            {template && <> · {template.name}</>}
-          </p>
-          <h1 className="text-2xl font-semibold">{current.title}</h1>
-          <p className="text-sm text-muted">{current.intro}</p>
+    <div className="grid gap-8 xl:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside className="min-w-0 xl:sticky xl:top-8 xl:self-start">
+        <div className="mb-4 flex items-center gap-3">
+          <AgentAvatar id={agent.data.id} name={agent.data.name} size="sm" />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold">{agent.data.name}</span>
+            <span className="block truncate text-xs text-muted">{template?.name ?? "Custom agent"}</span>
+          </span>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
-          Advanced mode
-        </label>
-      </div>
+        <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+          <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progress}%` }} />
+        </div>
+        <nav aria-label="Setup steps">
+          <ol className="flex gap-1 overflow-x-auto pb-1 xl:flex-col xl:overflow-visible">
+            {STEPS.map((s, i) => (
+              <li key={s.key} className="shrink-0">
+                <button
+                  type="button"
+                  onClick={() => go(i)}
+                  aria-current={i === step ? "step" : undefined}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors",
+                    i === step ? "bg-primary-soft font-medium text-primary" : "text-muted hover:bg-surface-2 hover:text-text",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                      i < step && "bg-success text-white",
+                      i === step && "bg-primary text-primary-fg",
+                      i > step && "border border-border",
+                    )}
+                  >
+                    {i < step ? <Check className="size-3" aria-hidden /> : i + 1}
+                  </span>
+                  {s.title}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      </aside>
 
-      <nav aria-label="Setup steps">
-        <ol className="flex flex-wrap gap-1">
-          {STEPS.map((s, i) => (
-            <li key={s.key}>
-              <button
-                type="button"
-                onClick={() => go(i)}
-                aria-current={i === step ? "step" : undefined}
-                className={cn(
-                  "flex items-center gap-1 rounded-full px-3 py-1 text-xs",
-                  i === step ? "bg-primary text-primary-fg" : i < step ? "bg-surface-2 text-text" : "text-muted hover:bg-surface-2",
-                )}
-              >
-                {i < step && <Check className="size-3" aria-hidden />}
-                {i + 1}. {s.title}
-              </button>
-            </li>
-          ))}
-        </ol>
-      </nav>
+      <div className="min-w-0 space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold tracking-wider text-accent uppercase">
+              Step {step + 1} of {STEPS.length}
+            </p>
+            <h1 className="font-display text-3xl font-semibold tracking-tight">{current.title}</h1>
+            <p className="mt-1 text-sm text-muted">{current.intro}</p>
+          </div>
+          <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm">
+            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+            Advanced mode
+          </label>
+        </div>
 
-      {error && <Alert>{error}</Alert>}
-      <Card>{body[current.key]}</Card>
+        {error && <Alert>{error}</Alert>}
+        <Card className="p-6">{body[current.key]}</Card>
 
-      <div className="flex items-center justify-between">
-        <Button variant="secondary" onClick={() => go(step - 1)} disabled={step === 0}>
-          <ArrowLeft className="size-4" aria-hidden /> Back
-        </Button>
-        <span className="text-sm text-muted" aria-live="polite">
-          {save.isPending ? "Saving…" : dirty ? "Unsaved changes" : "All changes saved"}
-        </span>
-        {step < STEPS.length - 1 && (
-          <Button onClick={() => go(step + 1)} loading={save.isPending}>
-            Next <ArrowRight className="size-4" aria-hidden />
+        <div className="flex items-center justify-between gap-3">
+          <Button variant="secondary" onClick={() => go(step - 1)} disabled={step === 0}>
+            <ArrowLeft className="size-4" aria-hidden /> Back
           </Button>
-        )}
+          <span className="text-sm text-muted" aria-live="polite">
+            {save.isPending ? "Saving…" : dirty ? "Unsaved changes" : "All changes saved"}
+          </span>
+          {step < STEPS.length - 1 && (
+            <Button onClick={() => go(step + 1)} loading={save.isPending}>
+              Next <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -243,7 +290,7 @@ function PhoneStep({ agentId }: { agentId: string }) {
           {list.map((n) => {
             const mine = n.agent_id === agentId;
             return (
-              <li key={n.id} className="flex items-center justify-between gap-3 rounded-md border border-border p-3 text-sm">
+              <li key={n.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm">
                 <span>
                   <span className="font-medium">{n.e164}</span> {n.label && <span className="text-muted">· {n.label}</span>}{" "}
                   {mine ? <Badge tone="success">Answered by this agent</Badge> : n.agent_id ? <Badge>Used by another agent</Badge> : null}
@@ -267,17 +314,29 @@ function PhoneStep({ agentId }: { agentId: string }) {
 
 // ---------------------------------------------------------------- 10. Test
 
-function TestStep({ agentId, beforeStart }: { agentId: string; beforeStart: () => Promise<boolean> }) {
+function TestStep({
+  agentId,
+  beforeStart,
+  revision,
+  tested,
+  onTested,
+}: {
+  agentId: string;
+  beforeStart: () => Promise<boolean>;
+  revision: number;
+  tested: Tested | null;
+  onTested: (t: Tested) => void;
+}) {
   const createVersion = useCreateVersion(agentId);
-  const [versionId, setVersionId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const current = tested && tested.revision === revision ? tested.versionId : null;
 
   async function prepare() {
     setError(null);
     if (!(await beforeStart())) return;
     try {
       const v = await createVersion.mutateAsync("Test from setup");
-      setVersionId(v.id);
+      onTested({ versionId: v.id, revision });
     } catch (err) {
       setError(describe(err));
     }
@@ -286,15 +345,15 @@ function TestStep({ agentId, beforeStart }: { agentId: string; beforeStart: () =
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">
-        This saves your settings as a test version (not live) and lets you talk to it. Try a question about your hours,
-        ask for a person, or say nothing for a while.
+        Your settings are saved as a test version (not live) so you can talk to it. Try asking about your hours, ask for
+        a person, or stay silent for a while.
       </p>
       {error && <Alert>{error}</Alert>}
-      {versionId ? (
-        <TestCall agentId={agentId} versionId={versionId} />
+      {current ? (
+        <TestCall agentId={agentId} versionId={current} />
       ) : (
         <Button onClick={prepare} loading={createVersion.isPending}>
-          Prepare a test
+          {tested ? "You changed something: prepare a new test" : "Prepare a test"}
         </Button>
       )}
     </div>
@@ -306,10 +365,14 @@ function TestStep({ agentId, beforeStart }: { agentId: string; beforeStart: () =
 function PublishStep({
   agentId,
   beforePublish,
+  revision,
+  tested,
   onDone,
 }: {
   agentId: string;
   beforePublish: () => Promise<boolean>;
+  revision: number;
+  tested: Tested | null;
   onDone: () => void;
 }) {
   const createVersion = useCreateVersion(agentId);
@@ -321,8 +384,10 @@ function PublishStep({
     setError(null);
     if (!(await beforePublish())) return;
     try {
-      const v = await createVersion.mutateAsync(note);
-      await publish.mutateAsync(v.id);
+      // Publish exactly what was tested if nothing changed since; otherwise save a new version.
+      const versionId =
+        tested && tested.revision === revision ? tested.versionId : (await createVersion.mutateAsync(note)).id;
+      await publish.mutateAsync(versionId);
       onDone();
     } catch (err) {
       setError(describe(err));
@@ -330,16 +395,22 @@ function PublishStep({
   }
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted">
-        Publishing saves a new version and makes it the one that answers calls. Calls already in progress keep the
-        version they started with. You can roll back at any time.
-      </p>
-      <Field label="What changed (for your version history)">
-        {(p) => <Input {...p} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
-      </Field>
+    <div className="space-y-5">
+      <div className="rounded-xl bg-primary-soft p-4 text-sm">
+        <p className="font-medium text-primary">What happens when you publish</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
+          <li>This version starts answering calls to the numbers you assigned.</li>
+          <li>Calls already in progress finish on the version they started with.</li>
+          <li>You can roll back to any earlier version at any time.</li>
+        </ul>
+      </div>
+      {!(tested && tested.revision === revision) && (
+        <Field label="What changed (for your version history)">
+          {(p) => <Input {...p} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
+        </Field>
+      )}
       {error && <Alert>{error}</Alert>}
-      <Button onClick={run} loading={createVersion.isPending || publish.isPending}>
+      <Button size="lg" onClick={run} loading={createVersion.isPending || publish.isPending}>
         Publish agent
       </Button>
     </div>

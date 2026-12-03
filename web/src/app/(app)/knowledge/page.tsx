@@ -1,10 +1,10 @@
 "use client";
 
-import { Upload } from "lucide-react";
+import { BookOpen, Upload } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Alert, Badge, Card, EmptyState, Skeleton } from "@/components/ui/card";
+import { Alert, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/field";
 import { useKnowledgeBases } from "@/features/agents/api";
 import { useOrgKey } from "@/features/agents/queries";
@@ -40,16 +40,14 @@ export default function KnowledgePage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Knowledge</h1>
-        <p className="text-sm text-muted">
-          Documents your agents answer from: menus, price lists, FAQs, policies, your website.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title="Knowledge"
+        description="What your agents answer from: menus, price lists, FAQs, policies, your website. If something isn't here, the agent says it doesn't know instead of guessing."
+      />
       {error && <Alert>{error}</Alert>}
       {canWrite && (
-        <form onSubmit={create} className="flex items-end gap-3">
+        <form onSubmit={create} className="flex items-end gap-3 rounded-xl border border-border bg-surface p-4 shadow-card">
           <div className="flex-1">
             <Field label="New knowledge base">
               {(p) => <Input {...p} placeholder="e.g. Menu and FAQs" value={name} required maxLength={100} onChange={(e) => setName(e.target.value)} />}
@@ -60,7 +58,11 @@ export default function KnowledgePage() {
       )}
       {kbs.isLoading && <Skeleton className="h-32" />}
       {kbs.data?.data.length === 0 && (
-        <EmptyState title="No knowledge yet" body="Create a knowledge base, then add PDFs, Word files, text or web pages." />
+        <EmptyState
+          icon={<BookOpen className="size-6" />}
+          title="No knowledge yet"
+          body="Create a knowledge base above, then add PDFs, Word files, text or web pages."
+        />
       )}
       {kbs.data?.data.map((kb) => <KnowledgeBaseCard key={kb.id} id={kb.id} name={kb.name} canWrite={canWrite} />)}
     </div>
@@ -123,9 +125,9 @@ function KnowledgeBaseCard({ id, name, canWrite }: { id: string; name: string; c
   return (
     <Card className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-medium">{name}</h2>
+        <h2 className="font-display text-lg font-semibold">{name}</h2>
         {canWrite && (
-          <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border px-4 text-sm hover:bg-surface-2">
+          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-fg shadow-sm focus-within:ring-2 focus-within:ring-ring hover:bg-primary-strong">
             <Upload className="size-4" aria-hidden /> Upload files
             <input
               type="file"

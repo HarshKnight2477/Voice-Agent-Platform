@@ -18,6 +18,7 @@ export type Agent = components["schemas"]["AgentOut"];
 export type Draft = Omit<components["schemas"]["DraftOut"], "config"> & { config: AgentConfig };
 export type Version = components["schemas"]["VersionSummary"];
 export type Voice = components["schemas"]["VoiceOut"];
+export type ToolInfo = components["schemas"]["ToolOut"];
 
 export function useAgent(id: string) {
   const org = useOrgKey();
@@ -141,5 +142,14 @@ export function usePhoneNumbers() {
     queryKey: [org, "phone-numbers"],
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/phone-numbers", { params: { query: { limit: 100 } } })),
+  });
+}
+
+export function useToolCatalog() {
+  const org = useOrgKey();
+  return useQuery({
+    queryKey: [org, "tools"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/tools")),
+    staleTime: 60_000,
   });
 }

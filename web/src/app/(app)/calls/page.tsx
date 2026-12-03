@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/card";
+import { PhoneCall } from "lucide-react";
+import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/card";
 import { useOrgKey } from "@/features/agents/queries";
 import { api, unwrap } from "@/lib/api/client";
 
@@ -13,13 +14,10 @@ export default function CallsPage() {
     queryFn: async () => unwrap(await api.GET("/api/v1/calls", { params: { query: { limit: 50 } } })),
   });
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Calls</h1>
-        <p className="text-sm text-muted">Recent calls to and from your agents.</p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader title="Calls" description="Recent calls to and from your agents, including test calls." />
       {calls.isLoading && <Skeleton className="h-40" />}
-      {calls.data?.data.length === 0 && <EmptyState title="No calls yet" body="Calls appear here as soon as they start." />}
+      {calls.data?.data.length === 0 && <EmptyState icon={<PhoneCall className="size-6" />} title="No calls yet" body="Calls appear here as soon as they start. Try a test call from any agent." />}
       {calls.data?.data.length ? (
         <Card>
           <ul className="divide-y divide-border text-sm">

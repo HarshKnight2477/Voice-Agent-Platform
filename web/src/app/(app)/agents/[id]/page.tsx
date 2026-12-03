@@ -1,9 +1,11 @@
 "use client";
 
+import { ArrowLeft, Mic } from "lucide-react";
 import Link from "next/link";
+import { AgentAvatar } from "@/components/brand/agent-avatar";
 import { use, useEffect, useState } from "react";
 import { Button, Spinner } from "@/components/ui/button";
-import { Alert, Badge, Card } from "@/components/ui/card";
+import { Alert, Badge, Card, Skeleton, Tabs } from "@/components/ui/card";
 import {
   type AgentConfig,
   useAgent,
@@ -26,55 +28,59 @@ import {
 } from "@/features/agents/sections";
 import { TestCall } from "@/features/agents/test-call";
 import { WorkflowsSection } from "@/features/agents/workflows-section";
+import { useTemplates } from "@/features/agents/queries";
 import { can, useMe } from "@/features/auth/session";
 import { ApiError } from "@/lib/api/client";
-import { cn } from "@/lib/cn";
 
-const TABS = ["Overview", "Settings", "Test"] as const;
+const TABS = ["Overview", "Settings", "Test call"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function AgentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const agent = useAgent(id);
+  const templates = useTemplates();
   const [tab, setTab] = useState<Tab>("Overview");
 
-  if (agent.isLoading) return <Spinner className="size-6 text-muted" />;
+  if (agent.isLoading) return <Skeleton className="h-40" />;
   if (!agent.data) return <Alert>This agent couldn&apos;t be found.</Alert>;
   const a = agent.data;
+  const live = Boolean(a.published_version_id);
+  const template = templates.data?.find((t) => t.key === a.template_key);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">{a.name}</h1>
-          <p className="text-sm text-muted">
-            {a.published_version_id ? <Badge tone="success">Live</Badge> : <Badge>Not published</Badge>}
+    <div className="space-y-8">
+      <Link href="/agents" className="inline-flex items-center gap-1 text-sm text-muted hover:text-text">
+        <ArrowLeft className="size-4" aria-hidden /> All agents
+      </Link>
+      <Card className="flex flex-wrap items-center gap-5 p-6">
+        <AgentAvatar id={a.id} name={a.name} size="lg" live={live} />
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-3xl font-semibold tracking-tight break-words">{a.name}</h1>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+            {live ? (
+              <Badge tone="success" dot>
+                Answering calls
+              </Badge>
+            ) : (
+              <Badge>Not live yet</Badge>
+            )}
+            <span>{template?.name ?? "Custom agent"}</span>
           </p>
         </div>
-        <Link href={`/agents/${id}/setup?step=0`}>
-          <Button variant="secondary">Open setup guide</Button>
-        </Link>
-      </div>
-      <div role="tablist" aria-label="Agent" className="flex gap-1 border-b border-border">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={cn(
-              "-mb-px border-b-2 px-3 py-2 text-sm",
-              tab === t ? "border-primary font-medium" : "border-transparent text-muted hover:text-text",
-            )}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setTab("Test call")}>
+            <Mic className="size-4" aria-hidden /> Test call
+          </Button>
+          <Link href={`/agents/${id}/setup?step=0`}>
+            <Button>{live ? "Edit with setup guide" : "Continue setup"}</Button>
+          </Link>
+        </div>
+      </Card>
+      <Tabs tabs={TABS} value={tab} onChange={setTab} label="Agent" />
       <div role="tabpanel">
         {tab === "Overview" && <Versions agentId={id} publishedId={a.published_version_id ?? null} />}
         {tab === "Settings" && <Settings agentId={id} />}
-        {tab === "Test" && <TestCall agentId={id} />}
+        {tab === "Test call" && <TestCall agentId={id} />}
       </div>
     </div>
   );
@@ -101,7 +107,7 @@ function Versions({ agentId, publishedId }: { agentId: string; publishedId: stri
   return (
     <Card className="space-y-4">
       <div>
-        <h2 className="font-medium">Versions</h2>
+        <h2 className="font-display text-lg font-semibold">Version history</h2>
         <p className="text-sm text-muted">
           Each saved version is kept. The live version answers calls; calls in progress keep the version they started with.
         </p>
@@ -197,7 +203,7 @@ function Settings({ agentId }: { agentId: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
+      <div className="sticky top-2 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface/95 p-3 shadow-card backdrop-blur">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           Advanced mode
@@ -209,7 +215,7 @@ function Settings({ agentId }: { agentId: string }) {
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {sections.map(([title, node]) => (
         <Card key={title} className="space-y-4">
-          <h2 className="font-medium">{title}</h2>
+          <h2 className="font-display text-lg font-semibold">{title}</h2>
           {node}
         </Card>
       ))}

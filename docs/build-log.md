@@ -216,3 +216,27 @@ Found by calling the agent from MicroSIP and reviewing the call path:
   - 5 component tests (Vitest + Testing Library): field labels and error announcements, opening hours, rules, handoff number clean-up, workflow editor.
   - Backend: 286 tests (16 new: templates, voices, workflows), ruff, mypy --strict. Web: eslint, tsc, production build (every page under 135 kB of first-load JavaScript).
 - **Not done yet:** a strict Content-Security-Policy with nonces (headers are set, CSP is next), translations (English only for now), a visual flow editor (today it's an ordered list), and the browser test call couldn't be tried here because the built-in browser blocks the microphone. It needs a normal browser.
+
+## Phase 5 re-check and website redesign
+- **Re-check of Phase 5 found and fixed:**
+  1. Browser test calls showed no captions. The page listened for an old event; it now reads the agent's caption stream (`lk.transcription`).
+  2. Booking flows could never finish: "tomorrow" or "half past seven" failed the date/time checks. Spoken dates and times are now parsed in code (`runtime/when.py`) in the business's time zone. A time that's already taken is offered again instead of ending the call.
+  3. "Cancel my booking" started a new booking flow. Fixed.
+  4. A wrong field name in the booking flows. Fixed.
+  5. Capabilities couldn't be switched on in the builder. They are now grouped toggles from a new tools catalog (`GET /api/v1/tools`), and tools that need a missing connection are flagged.
+  6. Testing and then publishing made two versions. Publish now reuses the tested version if nothing changed.
+  7. The restaurant template listed a menu tool that doesn't exist. Removed (the menu comes from Knowledge).
+- **Redesign** (working name "Vaani"; the name lives in `web/src/lib/brand.ts`):
+  - Look: warm paper background, dark sidebar, indigo with a saffron accent, display serif headings, light and dark themes.
+  - **Sign in / sign up:** split screen with a brand panel. Sign-up goes straight to picking a template.
+  - **Home dashboard:** today's calls, transfers, bookings and live agents; recent calls; a setup checklist.
+  - **Agents:** cards with avatars and Live/Draft badges.
+  - **Setup guide:** a vertical stepper with progress.
+  - **Agent page:** Overview / Settings / Test call tabs.
+  - **Test call:** a voice panel with live captions, mute and a timer.
+  - Knowledge, Phone numbers and Calls pages restyled. Layout overflow fixed and mobile width checked.
+- **Verified:**
+  - Backend: 334 tests, ruff, mypy --strict.
+  - Web: eslint, tsc, 5 component tests.
+  - **3 browser tests**, including a **real test call in Edge with a fake microphone**: it connects to the local agent, and the greeting appears as captions.
+- **Still open:** the "Connect SMS or email under Integrations" hint points to a page that comes in Phase 6.7. There is no CSP yet, and no team or organization switcher.

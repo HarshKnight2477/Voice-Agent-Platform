@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Alert, Badge, Card, EmptyState, Skeleton } from "@/components/ui/card";
+import { Phone } from "lucide-react";
+import { Alert, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
 import { usePhoneNumbers } from "@/features/agents/api";
 import { useAgents, useOrgKey } from "@/features/agents/queries";
@@ -79,18 +80,20 @@ export default function PhoneNumbersPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Phone numbers</h1>
-        <p className="text-sm text-muted">
-          Keep your phone provider (Vobiz, Plivo, Exotel or your office system) and point your number at an agent.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title="Phone numbers"
+        description="Keep your phone provider (Vobiz, Plivo, Exotel or your office system) and point your number at an agent."
+      />
       {error && <Alert>{error}</Alert>}
 
       {numbers.isLoading && <Skeleton className="h-24" />}
       {numbers.data?.data.length === 0 && (
-        <EmptyState title="No numbers connected" body="Add your phone provider below, then your business number." />
+        <EmptyState
+          icon={<Phone className="size-6" />}
+          title="No numbers connected"
+          body="Add your phone provider below, then your business number. Until then, test your agents from the browser."
+        />
       )}
       {numbers.data?.data.length ? (
         <Card>
@@ -115,7 +118,7 @@ export default function PhoneNumbersPage() {
         <div className="grid gap-4 md:grid-cols-2">
           <Card>
             <form className="space-y-3" onSubmit={addCarrier}>
-              <h2 className="font-medium">1. Add your phone provider</h2>
+              <h2 className="font-display text-lg font-semibold">1. Add your phone provider</h2>
               <Field label="Name">{(p) => <Input {...p} name="name" placeholder="Vobiz main line" required />}</Field>
               <Field label="Provider">
                 {(p) => (
@@ -140,7 +143,7 @@ export default function PhoneNumbersPage() {
           </Card>
           <Card>
             <form className="space-y-3" onSubmit={addNumber}>
-              <h2 className="font-medium">2. Add your business number</h2>
+              <h2 className="font-display text-lg font-semibold">2. Add your business number</h2>
               <Field label="Provider">
                 {(p) => (
                   <Select {...p} name="carrier" required>
