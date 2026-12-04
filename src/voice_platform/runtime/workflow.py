@@ -466,7 +466,12 @@ class WorkflowRunner:
             self._counters,
         )  # fmt: skip
         events.append(
-            {"type": "workflow_action", "workflow": wf.key, "outcome": result.outcome.value}
+            {
+                "type": "workflow_action",
+                "workflow": wf.key,
+                "tool": wf.action.tool,
+                "outcome": result.outcome.value,
+            }
         )
         if result.outcome is Outcome.CONFIRMATION_REQUIRED:
             state.workflow_status = "confirming"

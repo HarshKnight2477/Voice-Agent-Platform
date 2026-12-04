@@ -87,6 +87,8 @@ class Settings(BaseSettings):
     knowledge_dir: str = ".knowledge"
     knowledge_max_upload_mb: int = 10
     knowledge_worker_in_api: bool = True  # process documents inside the API process (dev)
+    # Run agent tests inside the API process. Turn off when a separate runner is deployed.
+    agent_tests_worker_in_api: bool = True
     # How similar a passage must be to the question to be used (cosine, 0..1). Empty =
     # the default for the embedding provider. Tune with the knowledge test endpoint.
     knowledge_min_similarity: float | None = None

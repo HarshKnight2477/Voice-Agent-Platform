@@ -26,13 +26,15 @@ import {
   VoiceSection,
   type SectionProps,
 } from "@/features/agents/sections";
+import { useTestRuns } from "@/features/agent-tests/api";
+import { TestsPanel } from "@/features/agent-tests/tests-panel";
 import { TestCall } from "@/features/agents/test-call";
 import { WorkflowsSection } from "@/features/agents/workflows-section";
 import { useTemplates } from "@/features/agents/queries";
 import { can, useMe } from "@/features/auth/session";
 import { ApiError } from "@/lib/api/client";
 
-const TABS = ["Overview", "Settings", "Test call"] as const;
+const TABS = ["Overview", "Settings", "Test call", "Tests"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function AgentPage({ params }: { params: Promise<{ id: string }> }) {
@@ -81,6 +83,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
         {tab === "Overview" && <Versions agentId={id} publishedId={a.published_version_id ?? null} />}
         {tab === "Settings" && <Settings agentId={id} />}
         {tab === "Test call" && <TestCall agentId={id} />}
+        {tab === "Tests" && <TestsPanel agentId={id} />}
       </div>
     </div>
   );
@@ -91,6 +94,7 @@ function Versions({ agentId, publishedId }: { agentId: string; publishedId: stri
   const versions = useVersions(agentId);
   const publish = usePublish(agentId);
   const rollback = useRollback(agentId);
+  const testRuns = useTestRuns(agentId);
   const [error, setError] = useState<string | null>(null);
   const canPublish = can(me, "agents.publish");
   const publishedNumber = versions.data?.data.find((v) => v.id === publishedId)?.number ?? 0;
@@ -119,7 +123,8 @@ function Versions({ agentId, publishedId }: { agentId: string; publishedId: stri
             <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
               <span>
                 <span className="font-medium">Version {v.number}</span>{" "}
-                {v.id === publishedId && <Badge tone="success">Live</Badge>}
+                {v.id === publishedId && <Badge tone="success">Live</Badge>}{" "}
+                <TestBadge run={testRuns.data?.find((r) => r.agent_version_id === v.id)} />
                 <span className="block text-muted">
                   {v.change_note || "No note"} · {new Date(v.created_at).toLocaleString()}
                 </span>
@@ -144,6 +149,18 @@ function Versions({ agentId, publishedId }: { agentId: string; publishedId: stri
         <p className="text-sm text-muted">No versions yet. Finish the setup guide to publish your first one.</p>
       )}
     </Card>
+  );
+}
+
+/** The newest test run of a version, so its result is in view when choosing what to make live. */
+function TestBadge({ run }: { run?: { status: string; passed: number; total: number } }) {
+  if (!run) return null;
+  if (run.status === "queued" || run.status === "running") return <Badge>Tests running</Badge>;
+  if (run.status === "error") return <Badge tone="warning">Tests couldn&apos;t run</Badge>;
+  return (
+    <Badge tone={run.passed === run.total ? "success" : "danger"}>
+      Tests: {run.passed} of {run.total} passed
+    </Badge>
   );
 }
 

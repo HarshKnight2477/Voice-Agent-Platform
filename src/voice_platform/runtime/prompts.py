@@ -149,10 +149,19 @@ def agent_policy_block(config: AgentConfig, agent_name: str) -> str:
 def business_facts_block(config: AgentConfig) -> str:
     b = config.business
     parts = [f"Business name: {b.name}", render_hours(config)]
+    missing = [] if b.hours else ["opening hours"]
     if b.address:
         parts.append(f"Address: {b.address}")
+    else:
+        missing.append("address")
     if b.website:
         parts.append(f"Website: {b.website} (don't read it aloud unless asked)")
+    if missing:  # said outright, so a small model doesn't fill the gap with a guess
+        parts.append(
+            f"Not known: {', '.join(missing)}. If the caller asks, say plainly that you don't "
+            "have that to hand and offer to take a message. Never guess it and never say "
+            "you'll check."
+        )
     return "Business facts (authoritative):\n" + "\n".join(parts)
 
 

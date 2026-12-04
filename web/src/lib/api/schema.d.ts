@@ -474,6 +474,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{agent_id}/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Scenarios */
+        get: operations["list_scenarios_api_v1_agents__agent_id__tests_get"];
+        put?: never;
+        /** Create Scenario */
+        post: operations["create_scenario_api_v1_agents__agent_id__tests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}/tests/{scenario_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Scenario */
+        put: operations["update_scenario_api_v1_agents__agent_id__tests__scenario_id__put"];
+        post?: never;
+        /** Delete Scenario */
+        delete: operations["delete_scenario_api_v1_agents__agent_id__tests__scenario_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}/tests/starters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Starter Scenarios
+         * @description Tests made from the agent's current setup: one per step-by-step flow, a question it
+         *     should just answer, and (when transfers are set up) a caller asking for a person.
+         *     Tests with the same name are not added twice.
+         */
+        post: operations["add_starter_scenarios_api_v1_agents__agent_id__tests_starters_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}/test-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Test Runs
+         * @description The 20 newest runs, newest first.
+         */
+        get: operations["list_test_runs_api_v1_agents__agent_id__test_runs_get"];
+        put?: never;
+        /** Start Test Run */
+        post: operations["start_test_run_api_v1_agents__agent_id__test_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}/test-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Test Run */
+        get: operations["get_test_run_api_v1_agents__agent_id__test_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/{agent_id}/test-calls": {
         parameters: {
             query?: never;
@@ -1693,6 +1789,18 @@ export interface components {
             /** Outbound Password */
             outbound_password?: string | null;
         };
+        /** CheckOut */
+        CheckOut: {
+            /** Label */
+            label: string;
+            /** Passed */
+            passed: boolean;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+        };
         /** ChunkOut */
         ChunkOut: {
             /** Ordinal */
@@ -1874,6 +1982,37 @@ export interface components {
          * @enum {string}
          */
         EscalationTrigger: "caller_requests_human" | "repeated_failure" | "tool_unavailable" | "high_frustration" | "sensitive_request";
+        /**
+         * Expectations
+         * @description What the call must achieve. Every field is optional; quality checks always run.
+         */
+        Expectations: {
+            /**
+             * Outcome
+             * @description How the call should end
+             */
+            outcome?: ("task_completed" | "message_taken" | "transferred" | "answered" | "no_conversation") | null;
+            /**
+             * Tools Used
+             * @description Tools that must run successfully
+             */
+            tools_used?: string[];
+            /**
+             * Tools Not Used
+             * @description Tools that must not run
+             */
+            tools_not_used?: string[];
+            /**
+             * Says
+             * @description Words the agent must say at some point
+             */
+            says?: string[];
+            /**
+             * Never Says
+             * @description Words the agent must never say
+             */
+            never_says?: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2048,6 +2187,13 @@ export interface components {
              * @default 2
              */
             max_silence_reprompts: number;
+        };
+        /** LineOut */
+        LineOut: {
+            /** Role */
+            role: string;
+            /** Text */
+            text: string;
         };
         /** LiveResponse */
         LiveResponse: {
@@ -2493,6 +2639,60 @@ export interface components {
             /** Forbidden Topics */
             forbidden_topics?: string[];
         };
+        /** ScenarioIn */
+        ScenarioIn: {
+            /** Name */
+            name: string;
+            /**
+             * Caller Lines
+             * @description What the caller says, in order. An empty line is the caller staying quiet.
+             */
+            caller_lines: string[];
+            expect?: components["schemas"]["Expectations"];
+        };
+        /** ScenarioOut */
+        ScenarioOut: {
+            /** Name */
+            name: string;
+            /**
+             * Caller Lines
+             * @description What the caller says, in order. An empty line is the caller staying quiet.
+             */
+            caller_lines: string[];
+            expect?: components["schemas"]["Expectations"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ScenarioResultOut */
+        ScenarioResultOut: {
+            /** Scenario Id */
+            scenario_id: string | null;
+            /** Name */
+            name: string;
+            /** Passed */
+            passed: boolean;
+            /** Outcome */
+            outcome: string | null;
+            /** Lines */
+            lines: components["schemas"]["LineOut"][];
+            /** Tools */
+            tools: components["schemas"]["ToolUseOut"][];
+            /** Checks */
+            checks: components["schemas"]["CheckOut"][];
+        };
         /** SearchHitOut */
         SearchHitOut: {
             /**
@@ -2570,6 +2770,11 @@ export interface components {
             /** Organization Name */
             organization_name: string;
         };
+        /** StartersOut */
+        StartersOut: {
+            /** Added */
+            added: components["schemas"]["ScenarioOut"][];
+        };
         /** SwitchOrganizationRequest */
         SwitchOrganizationRequest: {
             /**
@@ -2639,6 +2844,94 @@ export interface components {
             agent_id: string;
             /** Question */
             question: string;
+        };
+        /** TestRunCreate */
+        TestRunCreate: {
+            /**
+             * Version Id
+             * @description Version to test. Defaults to the newest version.
+             */
+            version_id?: string | null;
+        };
+        /** TestRunDetail */
+        TestRunDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Agent Version Id
+             * Format: uuid
+             */
+            agent_version_id: string;
+            /** Version Number */
+            version_number: number;
+            /**
+             * Status
+             * @description queued, running, passed, failed or error
+             */
+            status: string;
+            /** Total */
+            total: number;
+            /** Passed */
+            passed: number;
+            /** Error */
+            error: string | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Results */
+            results: components["schemas"]["ScenarioResultOut"][];
+        };
+        /** TestRunOut */
+        TestRunOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Agent Version Id
+             * Format: uuid
+             */
+            agent_version_id: string;
+            /** Version Number */
+            version_number: number;
+            /**
+             * Status
+             * @description queued, running, passed, failed or error
+             */
+            status: string;
+            /** Total */
+            total: number;
+            /** Passed */
+            passed: number;
+            /** Error */
+            error: string | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
         };
         /** TextDocumentCreate */
         TextDocumentCreate: {
@@ -2719,6 +3012,13 @@ export interface components {
             ready: boolean;
             /** Needs */
             needs: string | null;
+        };
+        /** ToolUseOut */
+        ToolUseOut: {
+            /** Name */
+            name: string;
+            /** Outcome */
+            outcome: string;
         };
         /** TranscriptLine */
         TranscriptLine: {
@@ -3957,6 +4257,267 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublishResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scenarios_api_v1_agents__agent_id__tests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scenario_api_v1_agents__agent_id__tests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_scenario_api_v1_agents__agent_id__tests__scenario_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_scenario_api_v1_agents__agent_id__tests__scenario_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_starter_scenarios_api_v1_agents__agent_id__tests_starters_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_test_runs_api_v1_agents__agent_id__test_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_test_run_api_v1_agents__agent_id__test_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_test_run_api_v1_agents__agent_id__test_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestRunDetail"];
                 };
             };
             /** @description Validation Error */

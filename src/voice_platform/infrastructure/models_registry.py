@@ -1,5 +1,6 @@
 """Imports every model module so Base.metadata is complete (for Alembic and schema tests)."""
 
+from voice_platform.agent_tests import models as _agent_tests  # noqa: F401
 from voice_platform.agents import models as _agents  # noqa: F401
 from voice_platform.audit import models as _audit  # noqa: F401
 from voice_platform.calls import models as _calls  # noqa: F401

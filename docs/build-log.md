@@ -448,3 +448,62 @@ Checks: ruff, mypy --strict, 293 unit tests.
     period refused), and cost totals for the Owner when shown.
   - 1 browser test: the Analytics page and its filters.
   - Backend 409 passed; web 5 e2e (after the API restart) and 5 component tests passed.
+
+## Phase 7.4 — Agent tests
+
+- **What it is:** scripted calls a business runs against a saved version before making it
+  live. Each test lists what the caller says and what the call must achieve.
+- **Runner:**
+  - Each test plays the caller's lines through the same call logic a phone call uses, with
+    no speech.
+  - The tests run in a sandbox:
+    - bookings go into a practice diary that follows the agent's opening hours;
+    - messages and confirmations are only recorded;
+    - the business's own tools and connected apps are not offered.
+  - Knowledge bases are read as usual.
+  - Runs are queued (same queue pattern as knowledge processing) and run by a worker loop in
+    the API (`AGENT_TESTS_WORKER_IN_API`, on by default; turn it off to run it elsewhere).
+  - Results are saved as each test finishes.
+  - A crashed test is marked failed without stopping the others. A crashed run is tried
+    twice, then marked "couldn't run".
+- **Checks:**
+  - What the business asks for, all optional:
+    - how the call ends;
+    - actions that must or must not happen;
+    - words that must or must never be said.
+  - Call quality, always checked:
+    - no promises to check later;
+    - no lists or symbols read aloud;
+    - replies of at most 35 words;
+    - no repeated line.
+- **Suggested tests:** made from the agent's own setup, so they fit any industry:
+  - one per step-by-step flow, answering each question and confirming;
+  - a question it should just answer without acting;
+  - a caller asking for a person, when transfers are set up.
+- **API:**
+  - Tests: `GET/POST /agents/{id}/tests`, `PUT/DELETE /agents/{id}/tests/{test_id}`, and
+    `POST /agents/{id}/tests/starters`. At most 30 tests per agent.
+  - Runs: `POST /agents/{id}/test-runs`, which tests the newest version by default and is
+    audited. Also `GET /agents/{id}/test-runs` and `GET /agents/{id}/test-runs/{run_id}`.
+  - Errors: no tests, already running, no saved version.
+- **Web:**
+  - A new **Tests** tab on the agent page lets the business:
+    - add suggested tests, and write, edit or delete its own;
+    - run all tests against a version;
+    - watch them fill in;
+    - open each test to see its checks, the actions taken and the conversation;
+    - look back at earlier runs.
+  - The Overview tab's version list shows each version's latest test result.
+- **Found by the first real run:**
+  - With no address set, the local model made one up.
+  - The business facts now name what isn't known (address, opening hours) and tell the agent
+    to say so, never guess.
+  - A new unit test covers this.
+- **Tests:**
+  - 4 unit tests: checks, suggested tests, the practice diary, and a full scripted run.
+  - 2 integration tests:
+    - suggested tests, a run, guards, edit and delete;
+    - no real bookings saved, and other businesses can't see the tests.
+  - 1 browser test on the local model: add suggested tests, write one, edit, run, and read
+    the results and the version badge.
+  - Backend 416 passed; web e2e and 5 component tests passed.

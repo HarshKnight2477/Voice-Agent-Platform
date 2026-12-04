@@ -1439,6 +1439,407 @@
     }
    }
   },
+  "/api/v1/agents/{agent_id}/tests": {
+   "get": {
+    "tags": [
+     "agent tests"
+    ],
+    "summary": "List Scenarios",
+    "operationId": "list_scenarios_api_v1_agents__agent_id__tests_get",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/ScenarioOut"
+         },
+         "title": "Response List Scenarios Api V1 Agents  Agent Id  Tests Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "agent tests"
+    ],
+    "summary": "Create Scenario",
+    "operationId": "create_scenario_api_v1_agents__agent_id__tests_post",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ScenarioIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScenarioOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/agents/{agent_id}/tests/{scenario_id}": {
+   "put": {
+    "tags": [
+     "agent tests"
+    ],
+    "summary": "Update Scenario",
+    "operationId": "update_scenario_api_v1_agents__agent_id__tests__scenario_id__put",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     },
+     {
+      "name": "scenario_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Scenario Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ScenarioIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScenarioOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "agent tests"
+    ],
+    "summary": "Delete Scenario",
+    "operationId": "delete_scenario_api_v1_agents__agent_id__tests__scenario_id__delete",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     },
+     {
+      "name": "scenario_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Scenario Id"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/agents/{agent_id}/tests/starters": {
+   "post": {
+    "tags": [
+     "agent tests"
+    ],
+    "summary": "Add Starter Scenarios",
+    "description": "Tests made from the agent's current setup: one per step-by-step flow, a question it\nshould just answer, and (when transfers are set up) a caller asking for a person.\nTests with the same name are not added twice.",
+    "operationId": "add_starter_scenarios_api_v1_agents__agent_id__tests_starters_post",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StartersOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/agents/{agent_id}/test-runs": {
+   "post": {
+    "tags": [
+     "agent tests"
+    ],
+    "summary": "Start Test Run",
+    "operationId": "start_test_run_api_v1_agents__agent_id__test_runs_post",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TestRunCreate"
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TestRunOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "tags": [
+     "agent tests"
+    ],
+    "summary": "List Test Runs",
+    "description": "The 20 newest runs, newest first.",
+    "operationId": "list_test_runs_api_v1_agents__agent_id__test_runs_get",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/TestRunOut"
+         },
+         "title": "Response List Test Runs Api V1 Agents  Agent Id  Test Runs Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/agents/{agent_id}/test-runs/{run_id}": {
+   "get": {
+    "tags": [
+     "agent tests"
+    ],
+    "summary": "Get Test Run",
+    "operationId": "get_test_run_api_v1_agents__agent_id__test_runs__run_id__get",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     },
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TestRunDetail"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/agents/{agent_id}/test-calls": {
    "post": {
     "tags": [
@@ -5161,6 +5562,29 @@
     "title": "CarrierUpdate",
     "description": "Only the fields you send change. Send \"\" for a password to remove it."
    },
+   "CheckOut": {
+    "properties": {
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "passed": {
+      "type": "boolean",
+      "title": "Passed"
+     },
+     "detail": {
+      "type": "string",
+      "title": "Detail",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "label",
+     "passed"
+    ],
+    "title": "CheckOut"
+   },
    "ChunkOut": {
     "properties": {
      "ordinal": {
@@ -5574,6 +5998,77 @@
     ],
     "title": "EscalationTrigger"
    },
+   "Expectations": {
+    "properties": {
+     "outcome": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "task_completed",
+         "message_taken",
+         "transferred",
+         "answered",
+         "no_conversation"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Outcome",
+      "description": "How the call should end"
+     },
+     "tools_used": {
+      "items": {
+       "type": "string",
+       "maxLength": 60,
+       "minLength": 1
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Tools Used",
+      "description": "Tools that must run successfully"
+     },
+     "tools_not_used": {
+      "items": {
+       "type": "string",
+       "maxLength": 60,
+       "minLength": 1
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Tools Not Used",
+      "description": "Tools that must not run"
+     },
+     "says": {
+      "items": {
+       "type": "string",
+       "maxLength": 120,
+       "minLength": 1
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Says",
+      "description": "Words the agent must say at some point"
+     },
+     "never_says": {
+      "items": {
+       "type": "string",
+       "maxLength": 120,
+       "minLength": 1
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Never Says",
+      "description": "Words the agent must never say"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "Expectations",
+    "description": "What the call must achieve. Every field is optional; quality checks always run."
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -5942,6 +6437,24 @@
     "additionalProperties": false,
     "type": "object",
     "title": "Limits"
+   },
+   "LineOut": {
+    "properties": {
+     "role": {
+      "type": "string",
+      "title": "Role"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     }
+    },
+    "type": "object",
+    "required": [
+     "role",
+     "text"
+    ],
+    "title": "LineOut"
    },
    "LiveResponse": {
     "properties": {
@@ -7119,6 +7632,153 @@
     "type": "object",
     "title": "Safety"
    },
+   "ScenarioIn": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "caller_lines": {
+      "items": {
+       "type": "string",
+       "maxLength": 300
+      },
+      "type": "array",
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Caller Lines",
+      "description": "What the caller says, in order. An empty line is the caller staying quiet."
+     },
+     "expect": {
+      "$ref": "#/components/schemas/Expectations"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "caller_lines"
+    ],
+    "title": "ScenarioIn"
+   },
+   "ScenarioOut": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "caller_lines": {
+      "items": {
+       "type": "string",
+       "maxLength": 300
+      },
+      "type": "array",
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Caller Lines",
+      "description": "What the caller says, in order. An empty line is the caller staying quiet."
+     },
+     "expect": {
+      "$ref": "#/components/schemas/Expectations"
+     },
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Id"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Updated At"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "caller_lines",
+     "id",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "ScenarioOut"
+   },
+   "ScenarioResultOut": {
+    "properties": {
+     "scenario_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "uuid"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scenario Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "passed": {
+      "type": "boolean",
+      "title": "Passed"
+     },
+     "outcome": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Outcome"
+     },
+     "lines": {
+      "items": {
+       "$ref": "#/components/schemas/LineOut"
+      },
+      "type": "array",
+      "title": "Lines"
+     },
+     "tools": {
+      "items": {
+       "$ref": "#/components/schemas/ToolUseOut"
+      },
+      "type": "array",
+      "title": "Tools"
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/CheckOut"
+      },
+      "type": "array",
+      "title": "Checks"
+     }
+    },
+    "type": "object",
+    "required": [
+     "scenario_id",
+     "name",
+     "passed",
+     "outcome",
+     "lines",
+     "tools",
+     "checks"
+    ],
+    "title": "ScenarioResultOut"
+   },
    "SearchHitOut": {
     "properties": {
      "document_id": {
@@ -7308,6 +7968,22 @@
     ],
     "title": "SignupRequest"
    },
+   "StartersOut": {
+    "properties": {
+     "added": {
+      "items": {
+       "$ref": "#/components/schemas/ScenarioOut"
+      },
+      "type": "array",
+      "title": "Added"
+     }
+    },
+    "type": "object",
+    "required": [
+     "added"
+    ],
+    "title": "StartersOut"
+   },
    "SwitchOrganizationRequest": {
     "properties": {
      "organization_id": {
@@ -7459,6 +8135,223 @@
      "question"
     ],
     "title": "TestRequest"
+   },
+   "TestRunCreate": {
+    "properties": {
+     "version_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "uuid"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version Id",
+      "description": "Version to test. Defaults to the newest version."
+     }
+    },
+    "type": "object",
+    "title": "TestRunCreate"
+   },
+   "TestRunDetail": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Id"
+     },
+     "agent_version_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Agent Version Id"
+     },
+     "version_number": {
+      "type": "integer",
+      "title": "Version Number"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status",
+      "description": "queued, running, passed, failed or error"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "passed": {
+      "type": "integer",
+      "title": "Passed"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "input_tokens": {
+      "type": "integer",
+      "title": "Input Tokens"
+     },
+     "output_tokens": {
+      "type": "integer",
+      "title": "Output Tokens"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/ScenarioResultOut"
+      },
+      "type": "array",
+      "title": "Results"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "agent_version_id",
+     "version_number",
+     "status",
+     "total",
+     "passed",
+     "error",
+     "input_tokens",
+     "output_tokens",
+     "created_at",
+     "started_at",
+     "finished_at",
+     "results"
+    ],
+    "title": "TestRunDetail"
+   },
+   "TestRunOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Id"
+     },
+     "agent_version_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Agent Version Id"
+     },
+     "version_number": {
+      "type": "integer",
+      "title": "Version Number"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status",
+      "description": "queued, running, passed, failed or error"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "passed": {
+      "type": "integer",
+      "title": "Passed"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "input_tokens": {
+      "type": "integer",
+      "title": "Input Tokens"
+     },
+     "output_tokens": {
+      "type": "integer",
+      "title": "Output Tokens"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "agent_version_id",
+     "version_number",
+     "status",
+     "total",
+     "passed",
+     "error",
+     "input_tokens",
+     "output_tokens",
+     "created_at",
+     "started_at",
+     "finished_at"
+    ],
+    "title": "TestRunOut"
    },
    "TextDocumentCreate": {
     "properties": {
@@ -7664,6 +8557,24 @@
      "needs"
     ],
     "title": "ToolOut"
+   },
+   "ToolUseOut": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "outcome": {
+      "type": "string",
+      "title": "Outcome"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "outcome"
+    ],
+    "title": "ToolUseOut"
    },
    "TranscriptLine": {
     "properties": {

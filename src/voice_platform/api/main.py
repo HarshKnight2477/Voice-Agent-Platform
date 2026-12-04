@@ -13,7 +13,9 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
 from voice_platform import __version__
+from voice_platform.agent_tests.worker import run_worker as run_tests_worker
 from voice_platform.api import (
+    agent_tests,
     agents,
     analytics,
     auth,
@@ -56,6 +58,7 @@ def build_routes(app: FastAPI) -> None:
     app.include_router(organizations.router)
     app.include_router(members.router)
     app.include_router(agents.router)
+    app.include_router(agent_tests.router)
     app.include_router(calls.router)
     app.include_router(analytics.router)
     app.include_router(telephony.router)
@@ -116,13 +119,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if settings.knowledge_worker_in_api
             else None
         )
+        tests_worker = (
+            asyncio.create_task(
+                run_tests_worker(
+                    app.state.sessionmaker,
+                    app.state.llm_provider,
+                    app.state.knowledge_retriever,
+                    stop,
+                )
+            )
+            if settings.agent_tests_worker_in_api
+            else None
+        )
         log.info("app.started", env=settings.app_env.value, version=__version__)
         try:
             yield
         finally:
             stop.set()
-            if worker is not None:
-                await worker
+            for task in (worker, tests_worker):
+                if task is not None:
+                    await task
             await redis.aclose()
             await engine.dispose()
             log.info("app.stopped")

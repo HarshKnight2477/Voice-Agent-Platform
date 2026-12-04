@@ -10,6 +10,7 @@ from voice_platform.agents.templates import TEMPLATES
 from voice_platform.runtime.prompts import (
     PLATFORM_POLICY,
     build_system_prompt,
+    business_facts_block,
     is_open,
     wrap_untrusted,
 )
@@ -53,6 +54,16 @@ def test_stable_blocks_do_not_change_between_turns() -> None:
     b = build_system_prompt(cfg, "x", state, datetime(2026, 11, 30, 9, tzinfo=UTC))
     assert [x.text for x in a[:3]] == [x.text for x in b[:3]]  # cache prefix preserved
     assert a[3].text != b[3].text
+
+
+def test_missing_business_facts_are_named_so_the_agent_does_not_guess_them() -> None:
+    # Found by an agent test: with no address set, a small model made one up.
+    facts = business_facts_block(config())
+    assert "Not known: address." in facts and "Never guess" in facts
+    full = business_facts_block(
+        config(business={"name": "Joe's Diner", "address": "4 Mall Road", "hours": {}})
+    )
+    assert "Address: 4 Mall Road" in full and "Not known: opening hours." in full
 
 
 def test_business_extra_instructions_are_labelled_lower_authority() -> None:
