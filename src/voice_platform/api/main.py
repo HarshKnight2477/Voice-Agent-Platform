@@ -15,6 +15,7 @@ from starlette.middleware.cors import CORSMiddleware
 from voice_platform import __version__
 from voice_platform.api import (
     agents,
+    analytics,
     auth,
     calls,
     health,
@@ -56,6 +57,7 @@ def build_routes(app: FastAPI) -> None:
     app.include_router(members.router)
     app.include_router(agents.router)
     app.include_router(calls.router)
+    app.include_router(analytics.router)
     app.include_router(telephony.router)
     app.include_router(knowledge.router)
     app.include_router(voices.router)

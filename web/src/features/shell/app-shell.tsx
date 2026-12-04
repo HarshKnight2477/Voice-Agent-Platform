@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Bot, CalendarCheck, Home, LogOut, Menu, Phone, PhoneCall, Plug, X } from "lucide-react";
+import { BarChart3, BookOpen, Bot, CalendarCheck, Home, LogOut, Menu, Phone, PhoneCall, Plug, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -16,6 +16,7 @@ const NAV = [
   { href: "/phone-numbers", label: "Phone numbers", icon: Phone },
   { href: "/bookings", label: "Bookings", icon: CalendarCheck },
   { href: "/calls", label: "Calls", icon: PhoneCall },
+  { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/integrations", label: "Integrations", icon: Plug },
 ];
 

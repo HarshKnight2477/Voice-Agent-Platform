@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, PageHeader, Skeleton, StatCard } from "@/components/ui/card";
 import { useKnowledgeBases, usePhoneNumbers } from "@/features/agents/api";
 import { useAgents, useOrgKey } from "@/features/agents/queries";
+import { percent, useCallAnalytics } from "@/features/analytics/api";
 import { useMe } from "@/features/auth/session";
 import { api, unwrap } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
@@ -50,11 +51,8 @@ export default function HomePage() {
   const kbs = useKnowledgeBases();
   const bookings = useBookingsToday();
 
-  const today = new Date().toDateString();
-  const callsToday = (calls.data?.data ?? []).filter((c) => new Date(c.created_at).toDateString() === today);
-  const realCallsToday = callsToday.filter((c) => c.direction !== "test");
-  const handled = realCallsToday.filter((c) => c.status === "completed").length;
-  const transferred = realCallsToday.filter((c) => c.status === "transferred").length;
+  // Today in the business's own time zone, real callers only.
+  const today = useCallAnalytics(1).data?.totals;
   const liveAgents = (agents.data?.data ?? []).filter((a) => a.published_version_id);
   const bookingsToday = (bookings.data ?? []).filter((b) => b.status === "confirmed");
 
@@ -86,8 +84,13 @@ export default function HomePage() {
       />
 
       <section aria-label="Today" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Calls today" value={realCallsToday.length} hint={`${handled} handled by your agents`} icon={<PhoneIncoming className="size-5" />} />
-        <StatCard label="Passed to a person" value={transferred} hint="Transferred when callers asked" icon={<PhoneCall className="size-5" />} />
+        <StatCard
+          label="Calls today"
+          value={today?.calls ?? "-"}
+          hint={today?.conversations ? `${percent(today.success_rate)} success rate` : "No conversations yet"}
+          icon={<PhoneIncoming className="size-5" />}
+        />
+        <StatCard label="Passed to a person" value={today?.transferred ?? "-"} hint="Transferred when callers asked" icon={<PhoneCall className="size-5" />} />
         <StatCard label="Bookings today" value={bookingsToday.length} hint={bookingsToday[0] ? `Next: ${bookingsToday[0].customer_name}` : "No bookings yet"} icon={<CalendarCheck className="size-5" />} />
         <StatCard label="Agents live" value={liveAgents.length} hint={`${agents.data?.data.length ?? 0} in total`} icon={<Bot className="size-5" />} />
       </section>

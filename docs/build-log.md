@@ -416,3 +416,35 @@ Checks: ruff, mypy --strict, 293 unit tests.
     enabled; saving twice keeps one row.
   - The browser test call checks the Usage card and Cost.
   - Backend 407 passed; web 4 e2e and 5 component tests passed.
+
+## Phase 7.3 — Analytics dashboard
+
+- **API:** `GET /api/v1/analytics/calls?days=30&agent_id=&include_tests=false` (needs
+  `analytics.read`).
+  - Worked out in the database from the call records.
+  - **Counts:** calls, conversations, tasks done, messages taken, answered, passed to a
+    person, no conversation, no result saved, failed.
+  - **Success rate:** task done or message taken, out of conversations.
+  - **Times:** average and total call time, average and slowest agent response.
+  - **Cost:** total and per call, only when costs are shown (see 7.2). Also how many calls
+    have a cost saved.
+  - **Periods:** split by day (every day of the period, zeros included) and by agent.
+  - Days and "today" are the business's own days, in its time zone.
+  - Test calls are left out unless `include_tests=true`.
+- **Web:**
+  - New **Analytics** page (`/analytics`, in the sidebar) with:
+    - period and agent filters;
+    - stat cards;
+    - a calls-per-day bar chart with a hover tooltip and a "Show as a table" view;
+    - a "How calls ended" breakdown;
+    - a per-agent table.
+  - Home's "Calls today" and "Passed to a person" now come from the same API, so they use the
+    business's time zone rather than the browser's, with no 100-call limit.
+  - Calls from before 7.1 have no result or cost saved. They show as "No result saved (older
+    calls)", and the cost card says how many calls it covers.
+- **Tests:**
+  - 2 integration tests: a week of calls in Asia/Kolkata (counts, success rate, response
+    times, zero-filled days, per agent, test calls left out or counted, agent filter, bad
+    period refused), and cost totals for the Owner when shown.
+  - 1 browser test: the Analytics page and its filters.
+  - Backend 409 passed; web 5 e2e (after the API restart) and 5 component tests passed.

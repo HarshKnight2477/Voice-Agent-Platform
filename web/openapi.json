@@ -1876,6 +1876,82 @@
     }
    }
   },
+  "/api/v1/analytics/calls": {
+   "get": {
+    "tags": [
+     "analytics"
+    ],
+    "summary": "Call Analytics",
+    "operationId": "call_analytics_api_v1_analytics_calls_get",
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 366,
+       "minimum": 1,
+       "description": "Today and the days before it, in local time",
+       "default": 30,
+       "title": "Days"
+      },
+      "description": "Today and the days before it, in local time"
+     },
+     {
+      "name": "agent_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "format": "uuid"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Agent Id"
+      }
+     },
+     {
+      "name": "include_tests",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "description": "Count test calls too",
+       "default": false,
+       "title": "Include Tests"
+      },
+      "description": "Count test calls too"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CallAnalytics"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/carriers": {
    "post": {
     "tags": [
@@ -3771,6 +3847,172 @@
     ],
     "title": "AgentRename"
    },
+   "AgentStats": {
+    "properties": {
+     "calls": {
+      "type": "integer",
+      "title": "Calls"
+     },
+     "conversations": {
+      "type": "integer",
+      "title": "Conversations",
+      "description": "Calls where the caller and the agent talked"
+     },
+     "tasks_completed": {
+      "type": "integer",
+      "title": "Tasks Completed"
+     },
+     "messages_taken": {
+      "type": "integer",
+      "title": "Messages Taken"
+     },
+     "transferred": {
+      "type": "integer",
+      "title": "Transferred"
+     },
+     "answered": {
+      "type": "integer",
+      "title": "Answered",
+      "description": "Questions answered, nothing else needed"
+     },
+     "no_conversation": {
+      "type": "integer",
+      "title": "No Conversation"
+     },
+     "no_result": {
+      "type": "integer",
+      "title": "No Result",
+      "description": "Calls with no result saved (older calls, or cut off)"
+     },
+     "failed": {
+      "type": "integer",
+      "title": "Failed"
+     },
+     "success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Success Rate",
+      "description": "Share of conversations where the agent completed the caller's task or took a message (0 to 1). None when there were no conversations."
+     },
+     "avg_duration_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avg Duration Seconds"
+     },
+     "total_minutes": {
+      "type": "number",
+      "title": "Total Minutes"
+     },
+     "avg_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avg Response Ms",
+      "description": "Average time from the caller stopping to the agent starting to speak"
+     },
+     "slowest_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Slowest Response Ms"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd",
+      "description": "Only when costs are shown to this role"
+     },
+     "cost_per_call_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Per Call Usd"
+     },
+     "calls_with_cost": {
+      "type": "integer",
+      "title": "Calls With Cost",
+      "description": "Calls whose cost was worked out"
+     },
+     "cost_complete": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Complete",
+      "description": "False when some calls have usage with no price set, or no cost saved"
+     },
+     "agent_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Agent Id"
+     },
+     "agent_name": {
+      "type": "string",
+      "title": "Agent Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "calls",
+     "conversations",
+     "tasks_completed",
+     "messages_taken",
+     "transferred",
+     "answered",
+     "no_conversation",
+     "no_result",
+     "failed",
+     "success_rate",
+     "avg_duration_seconds",
+     "total_minutes",
+     "avg_response_ms",
+     "slowest_response_ms",
+     "cost_usd",
+     "cost_per_call_usd",
+     "calls_with_cost",
+     "cost_complete",
+     "agent_id",
+     "agent_name"
+    ],
+    "title": "AgentStats"
+   },
    "AuditLogOut": {
     "properties": {
      "id": {
@@ -4024,6 +4266,53 @@
     ],
     "title": "BusinessInfo"
    },
+   "CallAnalytics": {
+    "properties": {
+     "since": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Since"
+     },
+     "until": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Until"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "Timezone"
+     },
+     "totals": {
+      "$ref": "#/components/schemas/CallStats"
+     },
+     "by_day": {
+      "items": {
+       "$ref": "#/components/schemas/DayStats"
+      },
+      "type": "array",
+      "title": "By Day",
+      "description": "Every day of the period, oldest first"
+     },
+     "by_agent": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStats"
+      },
+      "type": "array",
+      "title": "By Agent",
+      "description": "Agents with calls, most calls first"
+     }
+    },
+    "type": "object",
+    "required": [
+     "since",
+     "until",
+     "timezone",
+     "totals",
+     "by_day",
+     "by_agent"
+    ],
+    "title": "CallAnalytics"
+   },
    "CallDetail": {
     "properties": {
      "id": {
@@ -4274,6 +4563,161 @@
      "tools"
     ],
     "title": "CallDetail"
+   },
+   "CallStats": {
+    "properties": {
+     "calls": {
+      "type": "integer",
+      "title": "Calls"
+     },
+     "conversations": {
+      "type": "integer",
+      "title": "Conversations",
+      "description": "Calls where the caller and the agent talked"
+     },
+     "tasks_completed": {
+      "type": "integer",
+      "title": "Tasks Completed"
+     },
+     "messages_taken": {
+      "type": "integer",
+      "title": "Messages Taken"
+     },
+     "transferred": {
+      "type": "integer",
+      "title": "Transferred"
+     },
+     "answered": {
+      "type": "integer",
+      "title": "Answered",
+      "description": "Questions answered, nothing else needed"
+     },
+     "no_conversation": {
+      "type": "integer",
+      "title": "No Conversation"
+     },
+     "no_result": {
+      "type": "integer",
+      "title": "No Result",
+      "description": "Calls with no result saved (older calls, or cut off)"
+     },
+     "failed": {
+      "type": "integer",
+      "title": "Failed"
+     },
+     "success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Success Rate",
+      "description": "Share of conversations where the agent completed the caller's task or took a message (0 to 1). None when there were no conversations."
+     },
+     "avg_duration_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avg Duration Seconds"
+     },
+     "total_minutes": {
+      "type": "number",
+      "title": "Total Minutes"
+     },
+     "avg_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avg Response Ms",
+      "description": "Average time from the caller stopping to the agent starting to speak"
+     },
+     "slowest_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Slowest Response Ms"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd",
+      "description": "Only when costs are shown to this role"
+     },
+     "cost_per_call_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Per Call Usd"
+     },
+     "calls_with_cost": {
+      "type": "integer",
+      "title": "Calls With Cost",
+      "description": "Calls whose cost was worked out"
+     },
+     "cost_complete": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Complete",
+      "description": "False when some calls have usage with no price set, or no cost saved"
+     }
+    },
+    "type": "object",
+    "required": [
+     "calls",
+     "conversations",
+     "tasks_completed",
+     "messages_taken",
+     "transferred",
+     "answered",
+     "no_conversation",
+     "no_result",
+     "failed",
+     "success_rate",
+     "avg_duration_seconds",
+     "total_minutes",
+     "avg_response_ms",
+     "slowest_response_ms",
+     "cost_usd",
+     "cost_per_call_usd",
+     "calls_with_cost",
+     "cost_complete"
+    ],
+    "title": "CallStats"
    },
    "CallSummary": {
     "properties": {
@@ -4770,6 +5214,167 @@
      "close"
     ],
     "title": "DayHours"
+   },
+   "DayStats": {
+    "properties": {
+     "calls": {
+      "type": "integer",
+      "title": "Calls"
+     },
+     "conversations": {
+      "type": "integer",
+      "title": "Conversations",
+      "description": "Calls where the caller and the agent talked"
+     },
+     "tasks_completed": {
+      "type": "integer",
+      "title": "Tasks Completed"
+     },
+     "messages_taken": {
+      "type": "integer",
+      "title": "Messages Taken"
+     },
+     "transferred": {
+      "type": "integer",
+      "title": "Transferred"
+     },
+     "answered": {
+      "type": "integer",
+      "title": "Answered",
+      "description": "Questions answered, nothing else needed"
+     },
+     "no_conversation": {
+      "type": "integer",
+      "title": "No Conversation"
+     },
+     "no_result": {
+      "type": "integer",
+      "title": "No Result",
+      "description": "Calls with no result saved (older calls, or cut off)"
+     },
+     "failed": {
+      "type": "integer",
+      "title": "Failed"
+     },
+     "success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Success Rate",
+      "description": "Share of conversations where the agent completed the caller's task or took a message (0 to 1). None when there were no conversations."
+     },
+     "avg_duration_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avg Duration Seconds"
+     },
+     "total_minutes": {
+      "type": "number",
+      "title": "Total Minutes"
+     },
+     "avg_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avg Response Ms",
+      "description": "Average time from the caller stopping to the agent starting to speak"
+     },
+     "slowest_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Slowest Response Ms"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd",
+      "description": "Only when costs are shown to this role"
+     },
+     "cost_per_call_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Per Call Usd"
+     },
+     "calls_with_cost": {
+      "type": "integer",
+      "title": "Calls With Cost",
+      "description": "Calls whose cost was worked out"
+     },
+     "cost_complete": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Complete",
+      "description": "False when some calls have usage with no price set, or no cost saved"
+     },
+     "day": {
+      "type": "string",
+      "format": "date",
+      "title": "Day"
+     }
+    },
+    "type": "object",
+    "required": [
+     "calls",
+     "conversations",
+     "tasks_completed",
+     "messages_taken",
+     "transferred",
+     "answered",
+     "no_conversation",
+     "no_result",
+     "failed",
+     "success_rate",
+     "avg_duration_seconds",
+     "total_minutes",
+     "avg_response_ms",
+     "slowest_response_ms",
+     "cost_usd",
+     "cost_per_call_usd",
+     "calls_with_cost",
+     "cost_complete",
+     "day"
+    ],
+    "title": "DayStats"
    },
    "DocumentOut": {
     "properties": {

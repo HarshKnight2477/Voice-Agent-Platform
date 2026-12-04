@@ -583,6 +583,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Call Analytics */
+        get: operations["call_analytics_api_v1_analytics_calls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/carriers": {
         parameters: {
             query?: never;
@@ -1202,6 +1219,76 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** AgentStats */
+        AgentStats: {
+            /** Calls */
+            calls: number;
+            /**
+             * Conversations
+             * @description Calls where the caller and the agent talked
+             */
+            conversations: number;
+            /** Tasks Completed */
+            tasks_completed: number;
+            /** Messages Taken */
+            messages_taken: number;
+            /** Transferred */
+            transferred: number;
+            /**
+             * Answered
+             * @description Questions answered, nothing else needed
+             */
+            answered: number;
+            /** No Conversation */
+            no_conversation: number;
+            /**
+             * No Result
+             * @description Calls with no result saved (older calls, or cut off)
+             */
+            no_result: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Success Rate
+             * @description Share of conversations where the agent completed the caller's task or took a message (0 to 1). None when there were no conversations.
+             */
+            success_rate: number | null;
+            /** Avg Duration Seconds */
+            avg_duration_seconds: number | null;
+            /** Total Minutes */
+            total_minutes: number;
+            /**
+             * Avg Response Ms
+             * @description Average time from the caller stopping to the agent starting to speak
+             */
+            avg_response_ms: number | null;
+            /** Slowest Response Ms */
+            slowest_response_ms: number | null;
+            /**
+             * Cost Usd
+             * @description Only when costs are shown to this role
+             */
+            cost_usd: number | null;
+            /** Cost Per Call Usd */
+            cost_per_call_usd: number | null;
+            /**
+             * Calls With Cost
+             * @description Calls whose cost was worked out
+             */
+            calls_with_cost: number;
+            /**
+             * Cost Complete
+             * @description False when some calls have usage with no price set, or no cost saved
+             */
+            cost_complete: boolean | null;
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /** Agent Name */
+            agent_name: string;
+        };
         /** AuditLogOut */
         AuditLogOut: {
             /**
@@ -1307,6 +1394,32 @@ export interface components {
              */
             website: string;
         };
+        /** CallAnalytics */
+        CallAnalytics: {
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /** Timezone */
+            timezone: string;
+            totals: components["schemas"]["CallStats"];
+            /**
+             * By Day
+             * @description Every day of the period, oldest first
+             */
+            by_day: components["schemas"]["DayStats"][];
+            /**
+             * By Agent
+             * @description Agents with calls, most calls first
+             */
+            by_agent: components["schemas"]["AgentStats"][];
+        };
         /** CallDetail */
         CallDetail: {
             /**
@@ -1385,6 +1498,69 @@ export interface components {
             timeline: components["schemas"]["TimelineEvent"][];
             /** Tools */
             tools: components["schemas"]["ToolAuditOut"][];
+        };
+        /** CallStats */
+        CallStats: {
+            /** Calls */
+            calls: number;
+            /**
+             * Conversations
+             * @description Calls where the caller and the agent talked
+             */
+            conversations: number;
+            /** Tasks Completed */
+            tasks_completed: number;
+            /** Messages Taken */
+            messages_taken: number;
+            /** Transferred */
+            transferred: number;
+            /**
+             * Answered
+             * @description Questions answered, nothing else needed
+             */
+            answered: number;
+            /** No Conversation */
+            no_conversation: number;
+            /**
+             * No Result
+             * @description Calls with no result saved (older calls, or cut off)
+             */
+            no_result: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Success Rate
+             * @description Share of conversations where the agent completed the caller's task or took a message (0 to 1). None when there were no conversations.
+             */
+            success_rate: number | null;
+            /** Avg Duration Seconds */
+            avg_duration_seconds: number | null;
+            /** Total Minutes */
+            total_minutes: number;
+            /**
+             * Avg Response Ms
+             * @description Average time from the caller stopping to the agent starting to speak
+             */
+            avg_response_ms: number | null;
+            /** Slowest Response Ms */
+            slowest_response_ms: number | null;
+            /**
+             * Cost Usd
+             * @description Only when costs are shown to this role
+             */
+            cost_usd: number | null;
+            /** Cost Per Call Usd */
+            cost_per_call_usd: number | null;
+            /**
+             * Calls With Cost
+             * @description Calls whose cost was worked out
+             */
+            calls_with_cost: number;
+            /**
+             * Cost Complete
+             * @description False when some calls have usage with no price set, or no cost saved
+             */
+            cost_complete: boolean | null;
         };
         /** CallSummary */
         CallSummary: {
@@ -1542,6 +1718,74 @@ export interface components {
              * Format: time
              */
             close: string;
+        };
+        /** DayStats */
+        DayStats: {
+            /** Calls */
+            calls: number;
+            /**
+             * Conversations
+             * @description Calls where the caller and the agent talked
+             */
+            conversations: number;
+            /** Tasks Completed */
+            tasks_completed: number;
+            /** Messages Taken */
+            messages_taken: number;
+            /** Transferred */
+            transferred: number;
+            /**
+             * Answered
+             * @description Questions answered, nothing else needed
+             */
+            answered: number;
+            /** No Conversation */
+            no_conversation: number;
+            /**
+             * No Result
+             * @description Calls with no result saved (older calls, or cut off)
+             */
+            no_result: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Success Rate
+             * @description Share of conversations where the agent completed the caller's task or took a message (0 to 1). None when there were no conversations.
+             */
+            success_rate: number | null;
+            /** Avg Duration Seconds */
+            avg_duration_seconds: number | null;
+            /** Total Minutes */
+            total_minutes: number;
+            /**
+             * Avg Response Ms
+             * @description Average time from the caller stopping to the agent starting to speak
+             */
+            avg_response_ms: number | null;
+            /** Slowest Response Ms */
+            slowest_response_ms: number | null;
+            /**
+             * Cost Usd
+             * @description Only when costs are shown to this role
+             */
+            cost_usd: number | null;
+            /** Cost Per Call Usd */
+            cost_per_call_usd: number | null;
+            /**
+             * Calls With Cost
+             * @description Calls whose cost was worked out
+             */
+            calls_with_cost: number;
+            /**
+             * Cost Complete
+             * @description False when some calls have usage with no price set, or no cost saved
+             */
+            cost_complete: boolean | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
         };
         /** DocumentOut */
         DocumentOut: {
@@ -3918,6 +4162,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    call_analytics_api_v1_analytics_calls_get: {
+        parameters: {
+            query?: {
+                /** @description Today and the days before it, in local time */
+                days?: number;
+                agent_id?: string | null;
+                /** @description Count test calls too */
+                include_tests?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallAnalytics"];
                 };
             };
             /** @description Validation Error */
