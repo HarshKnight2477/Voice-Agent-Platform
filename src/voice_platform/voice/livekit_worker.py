@@ -63,6 +63,7 @@ from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
 from voice_platform.providers.embeddings.factory import build_embedding_provider
 from voice_platform.providers.llm.factory import build_llm_provider
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
+from voice_platform.runtime.outcome import call_outcome
 from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAction, TurnResult
 from voice_platform.shared.config import Settings, get_settings
 from voice_platform.shared.crypto import SecretBox
@@ -176,6 +177,26 @@ def _settings() -> Settings:
     s = get_settings()
     configure_logging(s.log_level, s.log_json)
     return s
+
+
+# LiveKit's per-turn measurements, in seconds, under the names the call inspector shows.
+_CALLER_TIMING = {"transcription_delay": "stt_ms", "end_of_turn_delay": "end_of_turn_ms"}
+_AGENT_TIMING = {
+    "llm_node_ttft": "llm_first_token_ms",
+    "tts_node_ttfb": "tts_first_audio_ms",
+    "e2e_latency": "response_ms",
+}
+
+
+def turn_timing(role: str, metrics: dict[str, float]) -> dict[str, Any]:
+    """Milliseconds for one turn ({} when LiveKit measured nothing we show)."""
+    names = _CALLER_TIMING if role == "user" else _AGENT_TIMING if role == "assistant" else {}
+    out: dict[str, Any] = {
+        ours: round(metrics[theirs] * 1000) for theirs, ours in names.items() if theirs in metrics
+    }
+    if out:
+        out["speaker"] = "caller" if role == "user" else "agent"
+    return out
 
 
 async def _warm(warm_up: Any) -> None:
@@ -396,7 +417,9 @@ async def entrypoint(ctx: JobContext) -> None:
             await recorder.end(
                 status=end_reason["status"],
                 end_reason=end_reason["value"],
-                outcome=runtime.state.intent,
+                outcome=call_outcome(
+                    runtime.state, transferred=end_reason["status"] == "transferred"
+                ),
             )
         finally:
             close = getattr(llm_provider, "aclose", None)
@@ -437,12 +460,19 @@ async def entrypoint(ctx: JobContext) -> None:
         item = ev.item
         metrics = getattr(item, "metrics", None)
         if metrics:
+            numbers = {k: v for k, v in dict(metrics).items() if isinstance(v, int | float)}
+            role = getattr(item, "role", None)
             log.info(
                 "worker.turn_metrics",
-                role=getattr(item, "role", None),
+                role=role,
                 call_id=str(loaded.call_id),
-                **{k: round(v, 3) for k, v in dict(metrics).items() if isinstance(v, int | float)},
+                **{k: round(v, 3) for k, v in numbers.items()},
             )
+            timing = turn_timing(str(role), numbers)
+            if timing:  # shown on the call inspector's timeline
+                task = asyncio.ensure_future(recorder.event("turn_timing", **timing))
+                _background.add(task)
+                task.add_done_callback(_background.discard)
 
     @session.on("close")
     def _on_close(_: Any) -> None:  # caller hung up or the room went away

@@ -6,12 +6,12 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from voice_platform.api.dependencies import AppSettings, AuthContext, Meta, SessionMaker, require
 from voice_platform.api.errors import AppError
@@ -32,12 +32,16 @@ from voice_platform.calls.service import (
     dispatch_metadata,
 )
 from voice_platform.infrastructure.database import tenant_transaction
+from voice_platform.runtime.outcome import CallOutcome
 from voice_platform.telephony.ports import TelephonyError, TelephonyProvider
 from voice_platform.telephony.service import TelephonySetupError, normalize_e164
 from voice_platform.tenancy.models import Organization
 from voice_platform.tenancy.permissions import Permission
 
 router = APIRouter(prefix="/api/v1", tags=["calls"])
+
+Direction = Literal["inbound", "outbound", "test"]
+CallStatus = Literal["created", "in_progress", "completed", "transferred", "failed"]
 
 
 def get_telephony(request: Request) -> TelephonyProvider:
@@ -70,8 +74,12 @@ class CallSummary(BaseModel):
     direction: str
     channel: str
     status: str
+    from_number: str | None
+    to_number: str | None
     intent: str | None
-    outcome: str | None
+    outcome: str | None = Field(
+        description="task_completed, message_taken, transferred, answered or no_conversation"
+    )
     end_reason: str | None
     turns: int
     created_at: datetime
@@ -121,6 +129,8 @@ def _summary(c: Call) -> CallSummary:
         direction=c.direction,
         channel=c.channel,
         status=c.status,
+        from_number=c.from_number,
+        to_number=c.to_number,
         intent=c.intent,
         outcome=c.outcome,
         end_reason=c.end_reason,
@@ -188,11 +198,36 @@ async def list_calls(
     limit: Limit = DEFAULT_LIMIT,
     cursor: Cursor = None,
     agent_id: Annotated[uuid.UUID | None, Query()] = None,
+    direction: Annotated[Direction | None, Query()] = None,
+    status_: Annotated[CallStatus | None, Query(alias="status")] = None,
+    outcome: Annotated[CallOutcome | None, Query()] = None,
+    since: Annotated[datetime | None, Query(description="Calls started at or after this")] = None,
+    until: Annotated[datetime | None, Query(description="Calls started before this")] = None,
+    number: Annotated[
+        str | None,
+        Query(min_length=3, max_length=24, description="Part of the caller's or called number"),
+    ] = None,
 ) -> Page[CallSummary]:
+    """Newest first. Filters combine (all must match)."""
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         stmt = select(Call)
         if agent_id:
             stmt = stmt.where(Call.agent_id == agent_id)
+        if direction:
+            stmt = stmt.where(Call.direction == direction)
+        if status_:
+            stmt = stmt.where(Call.status == status_)
+        if outcome:
+            stmt = stmt.where(Call.outcome == outcome)
+        if since:
+            stmt = stmt.where(Call.created_at >= since)
+        if until:
+            stmt = stmt.where(Call.created_at < until)
+        if number:
+            digits = "".join(ch for ch in number if ch.isdigit())
+            if digits:
+                like = f"%{digits}%"
+                stmt = stmt.where(or_(Call.from_number.like(like), Call.to_number.like(like)))
         rows = list(await s.scalars(apply_keyset(stmt, Call.created_at, Call.id, cursor, limit)))
     page = rows[:limit]
     return Page(

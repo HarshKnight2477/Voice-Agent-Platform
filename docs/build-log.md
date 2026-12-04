@@ -351,3 +351,27 @@ Found and fixed (first run 3/7, now 7/7 on the local model):
   by that question.
 
 Checks: ruff, mypy --strict, 293 unit tests.
+
+## Phase 7.1 — Call history and call inspector
+
+- **Call results in code** (`runtime/outcome.py`): every call ends with one result:
+  `task_completed`, `message_taken`, `transferred`, `answered` or `no_conversation`. Worked out
+  from the call state, never by the model. (Older calls stored the intent there; the web
+  shows only the new values.)
+- **Turn timing:** the worker saves LiveKit's per-turn measurements as `turn_timing` events
+  in milliseconds: speech to text and end-of-turn delay for the caller; model first token,
+  voice first audio and total response time for the agent (`turn_timing()` in the worker).
+- **API:** `GET /api/v1/calls` filters by agent, type (`direction`), `status`, `outcome`,
+  `since`/`until`, and part of a phone `number`. The filters combine, and paging still works.
+  Call summaries now include the caller and called numbers.
+- **Calls page** (`/calls`): filters for agent, type, result, period and number, with paging.
+  Times are shown in the business's time zone.
+- **Call inspector** (`/calls/{id}`):
+  - Summary: duration, average agent response time, average model time, AI tokens.
+  - Recording player, with download only for roles allowed to download.
+  - One timeline of what was said and what happened (model replies, tools, workflow steps,
+    silences, timings), always as plain text.
+  - Tools used. A role without transcript access sees the timeline but not the words.
+- **Tests:** 2 unit tests (results, timing), 1 integration test (filters), and the browser
+  test-call test now opens the call in the history and the inspector. Backend 397 passed;
+  web 4 e2e and 5 component tests passed.

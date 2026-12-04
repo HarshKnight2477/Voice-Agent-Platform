@@ -1,0 +1,264 @@
+"use client";
+
+import { ArrowLeft, Bot, Cog, Download, User, Wrench } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { Alert, Badge, Card, PageHeader, Skeleton, StatCard } from "@/components/ui/card";
+import { useAgents } from "@/features/agents/queries";
+import { can, useMe } from "@/features/auth/session";
+import {
+  type CallDetail,
+  DIRECTION_LABEL,
+  OUTCOME_LABEL,
+  type Outcome,
+  formatClock,
+  formatDuration,
+  formatWhen,
+  statusTone,
+  useCall,
+  useOrgTimezone,
+  useRecording,
+} from "@/features/calls/api";
+import { cn } from "@/lib/cn";
+
+const END_REASON: Record<string, string> = {
+  caller_hung_up: "The caller hung up",
+  agent_ended_call: "The agent ended the call",
+  transferred_to_human: "Handed to a person",
+  silence_timeout: "Nobody spoke, so the call ended",
+  call_time_limit: "The call reached its time limit",
+};
+
+type Item =
+  | { kind: "line"; key: string; at: string; seq: number; role: string; text: string; latency: number | null }
+  | { kind: "event"; key: string; at: string; seq: number; type: string; data: Record<string, unknown> };
+
+const ms = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`) : "?";
+};
+const words = (v: unknown) => String(v ?? "").replaceAll("_", " ");
+
+/** One line for a timeline event, or null for events that add nothing to the transcript. */
+function describe(type: string, d: Record<string, unknown>): string | null {
+  switch (type) {
+    case "user_turn":
+    case "workflow_readback":
+      return null;
+    case "greeting":
+      return "Greeting played";
+    case "recording_started":
+      return "Recording started";
+    case "llm_response":
+      return `AI model answered in ${ms(d.latency_ms)}${d.tier ? ` (${words(d.tier)} model)` : ""}`;
+    case "llm_error":
+      return `AI model didn't answer${d.error ? ` (${words(d.error)})` : ""}`;
+    case "tool":
+      return `Used ${words(d.name)}: ${words(d.outcome)} in ${ms(d.latency_ms)}`;
+    case "knowledge_search":
+      return `Searched the business's documents${d.results != null ? ` (${d.results} found)` : ""}`;
+    case "workflow_started":
+      return `Started the ${words(d.workflow)} steps`;
+    case "workflow_action":
+      return `${words(d.workflow)}: ${words(d.outcome)}`;
+    case "workflow_done":
+      return `Finished the ${words(d.workflow)} steps`;
+    case "workflow_time_taken":
+      return "The chosen time wasn't free, so other times were offered";
+    case "workflow_invalid_answer":
+      return `An answer for ${words(d.slot)} didn't fit and was asked again`;
+    case "promise_replaced":
+      return "A reply that promised to check later was replaced with the next question";
+    case "silence_reprompt":
+      return "The caller went quiet, so the agent checked they were still there";
+    case "silence_timeout":
+      return "Nobody spoke, so the call ended";
+    case "turn_timing":
+      return d.speaker === "caller"
+        ? `Speech to text ${ms(d.stt_ms)}${d.end_of_turn_ms != null ? `, end of turn detected after ${ms(d.end_of_turn_ms)}` : ""}`
+        : `Agent started speaking ${ms(d.response_ms)} after the caller stopped` +
+            (d.llm_first_token_ms != null ? ` (model ${ms(d.llm_first_token_ms)}` : "") +
+            (d.tts_first_audio_ms != null ? `, voice ${ms(d.tts_first_audio_ms)}` : "") +
+            (d.llm_first_token_ms != null ? ")" : "");
+    default:
+      return words(type).replace(/^./, (c) => c.toUpperCase());
+  }
+}
+
+/** Within one turn (same time): what the caller said, then what happened, then the reply. */
+function rank(it: Item): number {
+  return it.kind === "event" ? 1 : it.role === "agent" ? 2 : 0;
+}
+
+function average(values: number[]): number | null {
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+}
+
+export default function CallInspectorPage() {
+  const { callId } = useParams<{ callId: string }>();
+  const { data: me } = useMe();
+  const tz = useOrgTimezone();
+  const agents = useAgents();
+  const call = useCall(callId);
+  const canListen = can(me, "recordings.read");
+  const recording = useRecording(callId, canListen);
+
+  if (call.isLoading) return <Skeleton className="h-96" />;
+  if (call.isError || !call.data)
+    return <Alert>This call couldn&apos;t be found. It may belong to another business, or it was deleted.</Alert>;
+  const c = call.data;
+  const agent = agents.data?.data.find((a) => a.id === c.agent_id);
+  const who = c.direction === "outbound" ? c.to_number : c.from_number;
+  const timings = c.timeline.filter((e) => e.type === "turn_timing");
+  const response = average(timings.map((e) => Number(e.data.response_ms)).filter(Number.isFinite));
+  const model = average(
+    c.timeline.filter((e) => e.type === "llm_response").map((e) => Number(e.data.latency_ms)).filter(Number.isFinite),
+  );
+
+  return (
+    <div className="space-y-6">
+      <Link href="/calls" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-text">
+        <ArrowLeft className="size-4" /> All calls
+      </Link>
+      <PageHeader
+        eyebrow={formatWhen(c.created_at, tz)}
+        title={`${DIRECTION_LABEL[c.direction] ?? "Call"}${who ? ` from ${who}` : ""}`.replace(
+          "Outgoing call from",
+          "Outgoing call to",
+        )}
+        description={`${agent?.name ?? "Agent"} · ${c.end_reason ? (END_REASON[c.end_reason] ?? words(c.end_reason)) : "Still going"}`}
+        actions={
+          <>
+            {c.outcome && c.outcome in OUTCOME_LABEL && <Badge tone={c.outcome === "task_completed" ? "success" : "neutral"}>{OUTCOME_LABEL[c.outcome as Outcome] ?? c.outcome}</Badge>}
+            <Badge tone={statusTone(c.status)} dot={c.status === "in_progress"}>
+              {words(c.status)}
+            </Badge>
+          </>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Duration" value={formatDuration(c.duration_seconds)} hint={`${c.turns} caller turns`} />
+        <StatCard label="Agent response" value={response != null ? ms(response) : "-"} hint="Average, from the caller stopping to the agent speaking" />
+        <StatCard label="AI model" value={model != null ? ms(model) : "-"} hint="Average time to write a reply" />
+        <StatCard label="AI usage" value={(c.input_tokens + c.output_tokens).toLocaleString()} hint={`${c.input_tokens.toLocaleString()} in, ${c.output_tokens.toLocaleString()} out (tokens)`} />
+      </div>
+
+      {canListen && <Recording state={recording.data} loading={recording.isLoading} canDownload={can(me, "recordings.download")} />}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <Card>
+          <h2 className="mb-4 font-display text-lg font-semibold">Conversation and timeline</h2>
+          <Timeline call={c} tz={tz} />
+        </Card>
+        <Card className="h-fit">
+          <h2 className="mb-3 font-display text-lg font-semibold">Tools used</h2>
+          {c.tools.length === 0 ? (
+            <p className="text-sm text-muted">No tools were used on this call.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {c.tools.map((t, i) => (
+                <li key={i} className="flex items-start justify-between gap-2">
+                  <span>
+                    <span className="font-medium">{words(t.tool)}</span>
+                    <span className="block text-xs text-muted">
+                      {formatClock(t.at, tz)} · {ms(t.latency_ms)}
+                      {t.attempts > 1 ? ` · ${t.attempts} tries` : ""}
+                      {t.error_code ? ` · ${words(t.error_code)}` : ""}
+                    </span>
+                  </span>
+                  <Badge tone={t.outcome === "ok" ? "success" : t.outcome === "confirmation_required" ? "primary" : "warning"}>
+                    {words(t.outcome)}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function Recording({
+  state,
+  loading,
+  canDownload,
+}: {
+  state: { status: string; audio_url: string | null; error: string | null } | null | undefined;
+  loading: boolean;
+  canDownload: boolean;
+}) {
+  if (loading) return <Skeleton className="h-20" />;
+  if (!state) return null; // this call wasn't recorded
+  return (
+    <Card className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold">Recording</h2>
+        {state.audio_url && canDownload && (
+          <a href={`${state.audio_url}?download=true`} className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
+            <Download className="size-4" /> Download
+          </a>
+        )}
+      </div>
+      {state.audio_url ? (
+        <audio controls preload="none" src={state.audio_url} className="w-full" aria-label="Call recording" />
+      ) : (
+        <p className="text-sm text-muted">
+          {state.status === "failed" ? "The recording couldn't be saved." : "The recording is being prepared. It appears here in a minute."}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function Timeline({ call: c, tz }: { call: CallDetail; tz?: string }) {
+  const items: Item[] = [
+    ...(c.transcript ?? []).map(
+      (t): Item => ({ kind: "line", key: `l${t.seq}`, at: t.at, seq: t.seq, role: t.role, text: t.text, latency: t.latency_ms }),
+    ),
+    ...c.timeline.map((e): Item => ({ kind: "event", key: `e${e.seq}`, at: e.at, seq: e.seq, type: e.type, data: e.data })),
+  ].sort((a, b) => a.at.localeCompare(b.at) || rank(a) - rank(b) || a.seq - b.seq);
+
+  return (
+    <div className="space-y-3">
+      {c.transcript === null && (
+        <Alert tone="warning">Your role can see what happened on calls, but not what was said.</Alert>
+      )}
+      {items.length === 0 && <p className="text-sm text-muted">Nothing has happened on this call yet.</p>}
+      <ol className="space-y-2.5">
+        {items.map((it) => {
+          if (it.kind === "line") {
+            const agent = it.role === "agent";
+            return (
+              <li key={it.key} className={cn("flex gap-2.5", !agent && "flex-row-reverse")}>
+                <span className={cn("mt-1 flex size-7 shrink-0 items-center justify-center rounded-full", agent ? "bg-primary-soft text-primary" : "bg-surface-2 text-muted")}>
+                  {agent ? <Bot className="size-4" /> : <User className="size-4" />}
+                </span>
+                <div className={cn("max-w-[80%] rounded-xl px-3.5 py-2 text-sm", agent ? "bg-primary-soft/60" : "bg-surface-2")}>
+                  {/* Plain text only: transcripts are never rendered as HTML. */}
+                  <p className="whitespace-pre-wrap">{it.text}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    {agent ? "Agent" : "Caller"} · {formatClock(it.at, tz)}
+                    {agent && it.latency != null && it.latency > 0 ? ` · reply ready in ${ms(it.latency)}` : ""}
+                  </p>
+                </div>
+              </li>
+            );
+          }
+          const text = describe(it.type, it.data);
+          if (!text) return null;
+          const Icon = it.type === "tool" ? Wrench : Cog;
+          return (
+            <li key={it.key} className="flex items-center gap-2 pl-1 text-xs text-muted">
+              <Icon aria-hidden className="size-3.5 shrink-0" />
+              <span>
+                {formatClock(it.at, tz)} · {text}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}

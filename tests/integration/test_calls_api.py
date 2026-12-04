@@ -186,3 +186,38 @@ async def test_transcript_needs_its_own_permission(harness: Harness) -> None:
 
 async def test_local_livekit_server_is_reachable() -> None:
     await LiveKitProvider(get_settings()).check_reachable()
+
+
+async def test_call_history_filters(
+    harness: Harness, app_sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    h = harness
+    headers, agent_id = await agent_with_version(h)
+    ids = []
+    for _ in range(3):
+        body = (
+            await h.client.post(f"/api/v1/agents/{agent_id}/test-calls", json={}, headers=headers)
+        ).json()
+        ids.append(body["call_id"])
+    meta = json.loads(_verifier().verify(body["token"]).room_config.agents[0].metadata)
+    loaded = await load_call(app_sessions, meta)
+    rec = CallRecorder(app_sessions, loaded.organization_id, loaded.call_id)
+    await rec.mark_started()
+    await rec.end(status="completed", end_reason="caller_hung_up", outcome="task_completed")
+
+    async def ids_for(**query: str) -> list[str]:
+        r = await h.client.get("/api/v1/calls", params=query)
+        assert r.status_code == 200, r.text
+        return [c["id"] for c in r.json()["data"]]
+
+    assert await ids_for(outcome="task_completed") == [ids[2]]
+    assert await ids_for(status="created") == [ids[1], ids[0]]
+    assert len(await ids_for(direction="test", agent_id=agent_id)) == 3
+    assert await ids_for(direction="inbound") == []
+    assert await ids_for(since="2999-01-01T00:00:00Z") == []
+    assert len(await ids_for(until="2999-01-01T00:00:00Z")) == 3
+    assert await ids_for(number="98765") == []  # test calls have no phone numbers
+    bad = await h.client.get("/api/v1/calls", params={"outcome": "booked"})
+    assert bad.status_code == 422
+    page = (await h.client.get("/api/v1/calls", params={"limit": 2})).json()
+    assert page["next_cursor"] and page["data"][0]["from_number"] is None

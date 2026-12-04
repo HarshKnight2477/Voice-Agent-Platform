@@ -498,7 +498,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Calls */
+        /**
+         * List Calls
+         * @description Newest first. Filters combine (all must match).
+         */
         get: operations["list_calls_api_v1_calls_get"];
         put?: never;
         post?: never;
@@ -1327,9 +1330,16 @@ export interface components {
             channel: string;
             /** Status */
             status: string;
+            /** From Number */
+            from_number: string | null;
+            /** To Number */
+            to_number: string | null;
             /** Intent */
             intent: string | null;
-            /** Outcome */
+            /**
+             * Outcome
+             * @description task_completed, message_taken, transferred, answered or no_conversation
+             */
             outcome: string | null;
             /** End Reason */
             end_reason: string | null;
@@ -1380,9 +1390,16 @@ export interface components {
             channel: string;
             /** Status */
             status: string;
+            /** From Number */
+            from_number: string | null;
+            /** To Number */
+            to_number: string | null;
             /** Intent */
             intent: string | null;
-            /** Outcome */
+            /**
+             * Outcome
+             * @description task_completed, message_taken, transferred, answered or no_conversation
+             */
             outcome: string | null;
             /** End Reason */
             end_reason: string | null;
@@ -3703,6 +3720,15 @@ export interface operations {
                 limit?: number;
                 cursor?: string | null;
                 agent_id?: string | null;
+                direction?: ("inbound" | "outbound" | "test") | null;
+                status?: ("created" | "in_progress" | "completed" | "transferred" | "failed") | null;
+                outcome?: ("task_completed" | "message_taken" | "transferred" | "answered" | "no_conversation") | null;
+                /** @description Calls started at or after this */
+                since?: string | null;
+                /** @description Calls started before this */
+                until?: string | null;
+                /** @description Part of the caller's or called number */
+                number?: string | null;
             };
             header?: never;
             path?: never;

@@ -33,4 +33,19 @@ test("a test call connects and shows the agent's greeting as captions", async ({
   await expect(transcript).toContainText("AI assistant", { timeout: 60_000 });
   await page.getByRole("button", { name: "Hang up" }).click();
   await expect(page.getByText("Call ended")).toBeVisible();
+
+  // The call shows up in the call history and its inspector shows what happened.
+  await page.getByRole("link", { name: "Calls" }).first().click();
+  await page.getByLabel("Type").selectOption("test");
+  const row = page.getByRole("link", { name: /Test call/ }).first();
+  await expect(row).toBeVisible();
+  await page.getByLabel("Result").selectOption("task_completed");
+  await expect(page.getByText("No calls match these filters")).toBeVisible();
+  await page.getByLabel("Result").selectOption("");
+  await page.getByRole("link", { name: /Test call/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Test call", level: 1 })).toBeVisible();
+  await expect(page.getByText("Greeting played")).toBeVisible();
+  await expect(page.getByText(/AI assistant/).first()).toBeVisible();
+  await page.getByRole("link", { name: "All calls" }).click();
+  await expect(page.getByRole("heading", { name: "Calls", level: 1 })).toBeVisible();
 });
