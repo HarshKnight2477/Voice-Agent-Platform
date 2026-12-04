@@ -19,8 +19,9 @@ import asyncio
 import keyword
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 
@@ -29,6 +30,7 @@ from voice_platform.shared.logging import get_logger
 from voice_platform.tools.base import SideEffect, ToolContext, ToolDefinition, ToolFailure
 
 log = get_logger(__name__)
+T = TypeVar("T")
 
 LIST_TIMEOUT_S = 5.0
 CALL_TIMEOUT_S = 8.0
@@ -79,7 +81,9 @@ class SdkConnector:
         self._url = url
         self._token = bearer_token
 
-    async def _session(self) -> Any:
+    async def _run(self, timeout_s: float, op: Callable[[Any], Awaitable[T]]) -> T:
+        """Connect, run one operation, disconnect: all in this task, under one deadline
+        (the SDK's task groups must be entered and left by the same task)."""
         from contextlib import AsyncExitStack
 
         import httpx2  # the MCP SDK's HTTP client
@@ -87,31 +91,33 @@ class SdkConnector:
         from mcp.client.streamable_http import streamable_http_client
 
         await check_url(self._url)  # https + public addresses only, on every connect
-        stack = AsyncExitStack()
         headers = {"authorization": f"Bearer {self._token}"} if self._token else {}
-        http = await stack.enter_async_context(
-            httpx2.AsyncClient(headers=headers, timeout=CALL_TIMEOUT_S, follow_redirects=False)
-        )
-        read, write = (
-            await stack.enter_async_context(streamable_http_client(self._url, http_client=http))
-        )[:2]
-        session = await stack.enter_async_context(ClientSession(read, write))
-        await session.initialize()
-        return stack, session
+        async with asyncio.timeout(timeout_s), AsyncExitStack() as stack:
+            http = await stack.enter_async_context(
+                httpx2.AsyncClient(headers=headers, timeout=timeout_s, follow_redirects=False)
+            )
+            read, write = (
+                await stack.enter_async_context(streamable_http_client(self._url, http_client=http))
+            )[:2]
+            session = await stack.enter_async_context(ClientSession(read, write))
+            await session.initialize()
+            return await op(session)
 
     async def list_tools(self) -> list[RemoteTool]:
-        stack, session = await asyncio.wait_for(self._session(), LIST_TIMEOUT_S)
-        async with stack:
-            listed = await asyncio.wait_for(session.list_tools(), LIST_TIMEOUT_S)
-        return [
-            RemoteTool(t.name, t.description or "", dict(t.input_schema or {}))
-            for t in listed.tools
-        ]
+        async def op(session: Any) -> list[RemoteTool]:
+            listed = await session.list_tools()
+            return [
+                RemoteTool(t.name, t.description or "", dict(t.input_schema or {}))
+                for t in listed.tools
+            ]
+
+        return await self._run(LIST_TIMEOUT_S, op)
 
     async def call(self, name: str, arguments: dict[str, Any]) -> str:
-        stack, session = await asyncio.wait_for(self._session(), CALL_TIMEOUT_S)
-        async with stack:
-            result = await asyncio.wait_for(session.call_tool(name, arguments), CALL_TIMEOUT_S)
+        async def op(session: Any) -> Any:
+            return await session.call_tool(name, arguments)
+
+        result = await self._run(CALL_TIMEOUT_S, op)
         text = "\n".join(getattr(c, "text", "") for c in getattr(result, "content", []) or [])
         if getattr(result, "is_error", False):
             raise ToolFailure("rejected", "That system couldn't do it; tell the caller.")
@@ -184,6 +190,23 @@ def build_tools(
     return tools, skipped
 
 
+def spoken_readback(name: str, args: BaseModel) -> str:
+    """What the caller hears before saying yes: plain words, no braces or quotes."""
+    parts = [
+        f"{key.replace('_', ' ')} {value}"
+        for key, value in args.model_dump(exclude_none=True).items()
+    ]
+    action = name.replace("_", " ")
+    return f"{action}: {', '.join(parts)}" if parts else action
+
+
+async def probe(settings: McpServerSettings, connector: McpConnector) -> list[str]:
+    """For the owner's "check connection": the server answers, and which approved tools
+    can't be used (and why). Raises on a server that can't be reached."""
+    listed = await connector.list_tools()
+    return build_tools(uuid.uuid4(), settings, connector, listed, set())[1]
+
+
 def _tool(
     org: uuid.UUID,
     remote: RemoteTool,
@@ -219,14 +242,7 @@ def _tool(
         handler=handler,
         side_effect=SideEffect.NONE if read_only else SideEffect.REVERSIBLE,
         requires_confirmation=not read_only,
-        readback=None
-        if read_only
-        else (
-            lambda a: (
-                remote.name.replace("_", " ")
-                + f" with {a.model_dump(by_alias=True, exclude_none=True)}"
-            )
-        ),
+        readback=None if read_only else (lambda a: spoken_readback(remote.name, a)),
         timeout_ms=int(CALL_TIMEOUT_S * 1000) + 1000,
         max_attempts=2 if read_only else 1,
         max_calls_per_call=5,

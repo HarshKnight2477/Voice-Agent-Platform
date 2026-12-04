@@ -240,3 +240,19 @@ Found by calling the agent from MicroSIP and reviewing the call path:
   - Web: eslint, tsc, 5 component tests.
   - **3 browser tests**, including a **real test call in Edge with a fake microphone**: it connects to the local agent, and the greeting appears as captions.
 - **Still open:** the "Connect SMS or email under Integrations" hint points to a page that comes in Phase 6.7. There is no CSP yet, and no team or organization switcher.
+
+## Phase 6.6 — MCP servers as a tool source
+- **What it does:** a business can connect a Model Context Protocol server (streamable HTTP, https and public addresses only, optional bearer token stored encrypted). **Only the tools it approves** become agent tools, and each one is an ordinary tool owned by that business, so every call still goes through the Tool Gateway (permission, schema check, confirmation, limits, audit).
+- **Untrusted server content is contained:**
+  - Tool names must be plain and can't replace platform or custom tools.
+  - Descriptions are capped at 300 characters and marked "(External system)".
+  - Only flat inputs (text, numbers, true/false) are accepted; anything more complex is left out and reported.
+  - Results come back as data, capped at 4,000 characters.
+  - Tools are read-only only if the business says so. Everything else is read back to the caller in plain words ("add note: customer Raj, urgent True") and needs a yes.
+- **Reliability:** a server that is down or slow (5 s to list, 8 s per call) is skipped and the call carries on. **Check connection** lists the server's tools and reports any approved tool that can't be used.
+- **Bug found by the live test and fixed:** the connection was opened in one async task and closed in another, which the MCP SDK doesn't allow, so every request hung until the timeout. Each operation now connects, runs and disconnects inside one task under one deadline.
+- **Verified:**
+  - 6 unit tests: filtering, confirmation, result cap, failures, check connection, skipped servers and name clashes.
+  - **Live check against the public DeepWiki MCP server:** it listed 3 tools, built the approved one, reported 2 unknown names, and returned real content.
+  - Backend: 340 tests, ruff, mypy --strict.
+- **Known limit:** the tool list is fetched at the start of each call. That's fine for now; caching comes in Phase 8.

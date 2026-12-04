@@ -256,4 +256,17 @@ async def _probe(provider: str, secrets: dict[str, Any], settings: dict[str, Any
             raise IntegrationError("unauthorized", "The mail server rejected the login.") from exc
         except (OSError, smtplib.SMTPException) as exc:
             raise IntegrationError("unavailable", "The mail server couldn't be reached.") from exc
+    elif provider == "mcp_server":
+        from voice_platform.integrations import mcp_tools
+
+        conf = mcp_tools.McpServerSettings.model_validate(settings)
+        connector = mcp_tools.SdkConnector(conf.url, str(secrets.get("bearer_token", "")))
+        try:
+            skipped = await mcp_tools.probe(conf, connector)
+        except Exception as exc:
+            raise IntegrationError("unavailable", "The MCP server couldn't be reached.") from exc
+        if skipped:
+            raise IntegrationError(
+                "invalid", "Some approved tools can't be used: " + "; ".join(skipped)[:250]
+            )
     # Built-in providers have nothing to check.
