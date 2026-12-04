@@ -16,12 +16,13 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from datetime import date
+from datetime import date, time
 
 from voice_platform.agents.config_schema import Workflow, WorkflowStep
+from voice_platform.integrations.ports import BookingKind, IntegrationError, SlotQuery
 from voice_platform.runtime.llm import ToolCall
 from voice_platform.runtime.state import ConversationState
-from voice_platform.runtime.when import parse_date, parse_time
+from voice_platform.runtime.when import parse_date, parse_time, spoken_time
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import CallToolCounters, Outcome, ToolGateway
 
@@ -35,6 +36,22 @@ _WORD_NUMBERS = {
         "zero one two three four five six seven eight nine ten eleven twelve".split()
     )
 }
+_COUNT = r"(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+# "for four", "party of 6", "3 people", "two of us": a head count said in passing. A number
+# followed by a time word ("for 8 pm", "for 7:30") is a time, not a count.
+_HEAD_COUNT = re.compile(
+    rf"\b(?:table for|party of|for)\s+{_COUNT}\b(?!\s*(?::|\.\d|am\b|pm\b|o'?clock|baje))"
+    rf"|\b{_COUNT}\s+(?:people|persons|guests|adults|pax|of us)\b",
+    re.IGNORECASE,
+)
+
+
+def head_count(text: str) -> str | None:
+    m = _HEAD_COUNT.search(text)
+    if m is None:
+        return None
+    raw = (m[1] or m[2]).lower()
+    return str(_WORD_NUMBERS[raw]) if raw in _WORD_NUMBERS else raw
 
 
 def matches(workflow: Workflow, intent: str | None) -> bool:
@@ -153,6 +170,7 @@ class WorkflowRunner:
         gateway: ToolGateway,
         counters: CallToolCounters,
         today: Callable[[], date] = date.today,
+        open_at: Callable[[time], bool] | None = None,
     ) -> None:
         self._workflows = {w.key: w for w in workflows}
         self._gateway = gateway
@@ -161,6 +179,12 @@ class WorkflowRunner:
         # model records for the same detail in this turn (models mangle spoken numbers).
         self._captured: dict[str, str] = {}
         self._today = today
+        self._open_at = open_at
+        self._say_now: str | None = None
+        self._checked: set[str] = set()
+        # Dates, times and head counts taken from the caller's own words, for the whole call:
+        # the model may not overwrite them later (it re-reads old turns and mangles numbers).
+        self._heard: dict[str, str] = {}
 
     def active(self, state: ConversationState) -> Workflow | None:
         return self._workflows.get(state.workflow_key or "")
@@ -198,22 +222,162 @@ class WorkflowRunner:
         """Called with each caller turn before the model runs: start a flow the caller
         asked for, and take their answer to the question the agent just asked."""
         self._captured = {}
+        self._say_now = None
         wf = self.active(state)
         if wf is None:
             wf = next((w for w in self._workflows.values() if mentioned(w, caller_text)), None)
             if wf is not None and not state.intent:
                 state.intent = wf.triggers[0]
+            if wf is not None:  # "a table for Thursday at 8 pm": keep what they already said
+                self._take_volunteered(wf, state, caller_text, skip=None)
             return
-        if state.workflow_status != "collecting" or not state.workflow_awaiting:
+        if state.workflow_status == "confirming":  # "actually make it four people"
+            self._take_volunteered(wf, state, caller_text, skip=None, replace=True)
+            return
+        if state.workflow_status != "collecting":
             return
         step = next((s for s in wf.steps if s.slot == state.workflow_awaiting), None)
-        if step is None or state.slots.get(step.slot):
-            return
-        value = extract(step, caller_text)
-        clean = check_answer(step, value, self._today()) if value is not None else None
-        if clean is not None:
-            self._captured = {step.slot: clean}
-            state.slots = {**state.slots, step.slot: clean}
+        if step is not None and not state.slots.get(step.slot):
+            value = extract(step, caller_text)
+            clean = check_answer(step, value, self._today()) if value is not None else None
+            if clean is not None and step.kind == "time":
+                clean = self._within_hours(clean, caller_text)
+            if clean is not None:
+                self._captured[step.slot] = clean
+                self._heard[step.slot] = clean
+                state.slots = {**state.slots, step.slot: clean}
+        self._take_volunteered(wf, state, caller_text, skip=step.slot if step else None)
+
+    def _within_hours(self, clean: str, caller_text: str) -> str:
+        """ "8:30" for a dinner table means 8:30 pm: when the caller didn't say am or pm and
+        only the evening time falls in opening hours, take the evening time."""
+        said = caller_text.lower().replace(".", "")
+        if self._open_at is None or re.search(r"\b(am|pm|morning|evening|night)\b", said):
+            return clean
+        at = time.fromisoformat(clean)
+        if at.hour < 12 and not self._open_at(at):
+            later = time(at.hour + 12, at.minute)
+            if self._open_at(later):
+                return later.strftime("%H:%M")
+        return clean
+
+    async def _free_times(self, ctx: ToolContext, wf: Workflow, state: ConversationState) -> str:
+        """Two free times near the one asked for, worded for speech ("7:30 pm or 8:30 pm"),
+        or "" if they can't be found. Found in code so the agent never guesses them."""
+        scheduling = ctx.services.get("scheduling")
+        day = parse_date(str(state.slots.get("date", "")), self._today())
+        if scheduling is None or day is None:
+            return ""
+        wanted = parse_time(str(state.slots.get("time", "")))
+        size = str(state.slots.get("party_size", "1"))
+        action = wf.action.tool if wf.action else ""
+        kind: BookingKind = "appointment" if "appointment" in action else "reservation"
+        try:
+            slots = await scheduling.find_slots(
+                SlotQuery(
+                    kind=kind,
+                    day=day,
+                    preferred_time=wanted,
+                    party_size=int(size) if size.isdigit() else 1,
+                ),
+                limit=3,
+            )
+        except IntegrationError:
+            return ""
+        times = [
+            s.starts_at.time() for s in slots if wanted is None or s.starts_at.time() != wanted
+        ][:2]
+        return " or ".join(spoken_time(t) for t in times)
+
+    def _take_volunteered(
+        self,
+        wf: Workflow,
+        state: ConversationState,
+        caller_text: str,
+        *,
+        skip: str | None,
+        replace: bool = False,
+    ) -> None:
+        """Dates and times the caller gave before being asked ("Thursday at 11 am" while the
+        agent asked for the day). Only clear dates and times are taken, so a short answer
+        to another question is never mistaken for one."""
+        for step in wf.steps:
+            if step.slot == skip or (state.slots.get(step.slot) and not replace):
+                continue
+            clean: str | None = None
+            if step.kind == "date":
+                day = parse_date(caller_text, self._today())
+                clean = day.isoformat() if day else None
+            elif step.kind == "time":
+                at = parse_time(caller_text, strict=True)
+                clean = self._within_hours(at.strftime("%H:%M"), caller_text) if at else None
+            elif step.kind == "number":
+                clean = head_count(caller_text)
+            if clean is not None and clean != state.slots.get(step.slot):
+                self._captured[step.slot] = clean
+                self._heard[step.slot] = clean
+                state.slots = {**state.slots, step.slot: clean}
+
+    def question_due(self, state: ConversationState) -> str | None:
+        """The question the flow is waiting on, as written in its setup."""
+        wf = self.active(state)
+        if wf is None or state.workflow_status != "collecting":
+            return None
+        step = next((s for s in wf.steps if s.slot == state.workflow_awaiting), None)
+        return step.question if step else None
+
+    def say_due(self) -> str | None:
+        """A sentence the flow worded itself this turn (a taken time and the free ones)."""
+        return self._say_now
+
+    async def _time_is_free(self, ctx: ToolContext, wf: Workflow, state: ConversationState) -> bool:
+        """Check the chosen day and time in code as soon as both are known, so the agent
+        never has to promise to "check" and the caller hears at once if it's taken."""
+        key = f"{state.slots.get('date')} {state.slots.get('time')}"
+        if key in self._checked or ctx.services.get("scheduling") is None:
+            return True
+        day = parse_date(str(state.slots.get("date", "")), self._today())
+        at = parse_time(str(state.slots.get("time", "")))
+        if day is None or at is None:
+            return True
+        try:
+            size = str(state.slots.get("party_size", "1"))
+            action = wf.action.tool if wf.action else ""
+            kind: BookingKind = "appointment" if "appointment" in action else "reservation"
+            slots = await ctx.services["scheduling"].find_slots(
+                SlotQuery(
+                    kind=kind,
+                    day=day,
+                    preferred_time=at,
+                    party_size=int(size) if size.isdigit() else 1,
+                ),
+                limit=3,
+            )
+        except IntegrationError:
+            return True  # can't tell; the booking itself checks again
+        self._checked.add(key)
+        return any(s.starts_at.time().replace(tzinfo=None) == at for s in slots)
+
+    async def _offer_other_times(
+        self, ctx: ToolContext, wf: Workflow, state: ConversationState
+    ) -> None:
+        taken = parse_time(str(state.slots.get("time", "")))
+        free = await self._free_times(ctx, wf, state)
+        state.slots = {k: v for k, v in state.slots.items() if k != "time"}
+        self._heard.pop("time", None)
+        state.pending_confirmation = None
+        state.workflow_status = "collecting"
+        state.workflow_awaiting = "time"
+        gone = f"Sorry, {spoken_time(taken)} isn't free" if taken else "Sorry, that time isn't free"
+        self._say_now = (
+            f"{gone}. I can do {free}. Which would suit you better?"
+            if free
+            else f"{gone}. What other time would suit you?"
+        )
+        state.workflow_note = (
+            f'Nothing is booked yet. You just told the caller: "{self._say_now}" Wait for '
+            "their choice."
+        )
 
     async def advance(self, ctx: ToolContext, events: list[dict[str, object]]) -> None:
         state = ctx.state
@@ -232,6 +396,10 @@ class WorkflowRunner:
             return
         if self._captured:
             state.slots = {**state.slots, **self._captured}
+        kinds = {s.slot: s.kind for s in wf.steps}
+        for slot, heard in self._heard.items():
+            if kinds.get(slot) in ("date", "time", "number") and state.slots.get(slot) != heard:
+                state.slots = {**state.slots, slot: heard}
 
         # Check answers in step order; ask again for anything that doesn't fit.
         for step in wf.steps:
@@ -245,14 +413,39 @@ class WorkflowRunner:
             elif clean != raw:
                 state.slots = {**state.slots, step.slot: clean}
 
+        if (
+            state.workflow_status == "collecting"
+            and state.slots.get("date")
+            and state.slots.get("time")
+            and not await self._time_is_free(ctx, wf, state)
+        ):
+            await self._offer_other_times(ctx, wf, state)
+            events.append({"type": "workflow_time_taken"})
+            return
+
         missing = [s for s in wf.steps if not state.slots.get(s.slot)]
+        asked_before = state.workflow_awaiting
         state.workflow_awaiting = missing[0].slot if missing else None
         if missing:
             state.workflow_status = "collecting"
+            invalid = any(
+                e.get("type") == "workflow_invalid_answer" and e.get("slot") == missing[0].slot
+                for e in events
+            )
+            retry = invalid or (asked_before == missing[0].slot and not self._captured)
+            how = (
+                "You didn't get a usable answer to it last time, so say briefly what you "
+                "missed and ask in different words."
+                if retry
+                else "If the caller just gave you a detail, start with one short word of "
+                "acknowledgement that varies (Great, Lovely, Perfect, Got it), never "
+                "'Thanks for ...'."
+            )
             state.workflow_note = (
-                f'You are taking the caller through "{wf.name}". Your next reply must '
-                f"ask only this (in your own words, one short sentence): {missing[0].question} "
-                "Their answers are recorded automatically; don't call any tool for them."
+                f'You are taking the caller through "{wf.name}". Next question, reworded '
+                f"naturally in one short sentence: {missing[0].question} {how} Speak only "
+                "the sentence itself. Their answers are recorded automatically; don't call "
+                "any tool for them."
             )
             return
 
@@ -293,15 +486,9 @@ class WorkflowRunner:
             )
             and any(s.slot == "time" for s in wf.steps)
         ):
-            # The time isn't free (or isn't bookable): ask for another one, keep the rest.
-            state.slots = {k: v for k, v in state.slots.items() if k != "time"}
-            state.pending_confirmation = None
-            state.workflow_status = "collecting"
-            state.workflow_awaiting = "time"
-            state.workflow_note = (
-                "That time isn't available. Find free times on that day with the "
-                "availability tool, offer two of them, and ask which one suits the caller."
-            )
+            # The time isn't free (or isn't bookable): offer others, keep the rest.
+            await self._offer_other_times(ctx, wf, state)
+            events.append({"type": "workflow_time_taken"})
         else:
             state.workflow_status = "unavailable"
             state.workflow_note = (

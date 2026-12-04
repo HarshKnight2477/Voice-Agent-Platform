@@ -14,6 +14,7 @@ Every failure path ends in something sensible to say. Internal errors are never 
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -63,6 +64,13 @@ SAY_REPROMPT = "Are you still there?"
 SAY_GOODBYE_SILENCE = "I haven't heard anything, so I'll let you go. Thanks for calling. Goodbye."
 SAY_GOODBYE_TIME = "I'm sorry, we've reached the time limit for this call. Thanks for calling."
 SAY_DIDNT_CATCH = "Sorry, I didn't catch that. Could you say it again?"
+# A promise to do something "in a moment" leaves the caller waiting for nothing: the turn
+# ends when the agent stops talking.
+_PROMISE = re.compile(
+    r"\b(one moment|just a moment|a moment please|hold on|bear with me|let me (check|see|"
+    r"look|book|find)|i'?ll (check|look|book) (that|it|now|for you)|i'?ll connect you)\b",
+    re.IGNORECASE,
+)
 
 
 class TurnAction(StrEnum):
@@ -161,6 +169,17 @@ class CallSession:
             gateway,
             self._counters,
             today=lambda: self._clock().astimezone(ZoneInfo(config.business.timezone)).date(),
+            open_at=(
+                (
+                    lambda at: any(
+                        r.open <= at < r.close
+                        for ranges in config.business.hours.values()
+                        for r in ranges
+                    )
+                )
+                if config.business.hours
+                else None
+            ),
         )
         self._silences = 0
         self._started_at: datetime | None = None
@@ -179,7 +198,11 @@ class CallSession:
     # ------------------------------------------------------------------ lifecycle
 
     def greeting(self, *, outbound: bool = False) -> TurnResult:
-        """Spoken first. Disclosure and recording notice come before anything else.
+        """Spoken first: the hello, then the AI disclosure and recording notice, then the
+        greeting's closing question ("Hi, thanks for calling Sunrise Cafe. Just so you know,
+        I'm an AI assistant. This call is recorded. How can I help?"). Both notices are
+        heard within the first seconds, before the caller says anything, and the call
+        still sounds like a person picking up.
         `outbound`: the agent placed this call, so it introduces the business instead of
         thanking the person for calling."""
         self._started_at = self._clock()
@@ -189,10 +212,12 @@ class CallSession:
                 self.config.outbound_greeting.strip()
                 or f"Hi, this is {self.config.business.name} calling."
             )
+        hello, question = _split_closing_question(opening.strip())
         parts = [
+            hello,
             self.config.safety.ai_disclosure,
             self.config.safety.recording_notice,
-            opening,
+            question,
         ]
         text = " ".join(p.strip() for p in parts if p.strip())
         # The conversation sent to the model must start with the caller, so the greeting is
@@ -410,10 +435,17 @@ class CallSession:
                 self._request_escalation("repeated_failure")
         else:
             say = to_speech(reply) or SAY_DIDNT_CATCH
+            question = self._workflows.question_due(self.state)
+            if question and _PROMISE.search(say):
+                # The flow already has everything it needs checked in code; ask its question.
+                say = question
+                events.append({"type": "promise_replaced"})
             if reply.strip():
                 self.state.consecutive_failures = 0
-            readback = self._workflows.readback_due(self.state) or self._workflows.done_due(
-                self.state, events
+            readback = (
+                self._workflows.say_due()
+                or self._workflows.readback_due(self.state)
+                or self._workflows.done_due(self.state, events)
             )
             if readback is not None:
                 say = to_speech(readback)
@@ -450,3 +482,12 @@ class CallSession:
             customer=dict(s.customer),
             actions=[f"{a.tool}: {a.status}" for a in s.actions],
         )
+
+
+def _split_closing_question(opening: str) -> tuple[str, str]:
+    """("Hi, thanks for calling X.", "How can I help?") from a greeting that ends with a
+    question. A greeting that is only a question, or has none, stays whole."""
+    sentences = re.split(r"(?<=[.!?])\s+", opening)
+    if len(sentences) > 1 and sentences[-1].endswith("?"):
+        return " ".join(sentences[:-1]), sentences[-1]
+    return opening, ""

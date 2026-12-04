@@ -278,3 +278,76 @@ Found by calling the agent from MicroSIP and reviewing the call path:
   - Backend: 341 tests (101 integration), ruff, mypy --strict.
   - Web: eslint, tsc, 5 component tests.
   - 4 browser tests: new `integrations.spec.ts` (connect the calendar with custom seats, edit settings, connect the outbox, pause/resume, check, open the MCP picker, empty Bookings page), the builder, and a real test call with captions.
+
+## Call quality fixes after the MicroSIP test call (2026-12-04)
+
+The test call worked but sounded forced, and background noise was taken as speech.
+
+- **Caller words are never dropped.** The worker hands every unanswered caller piece to the
+  runtime in one turn, and a turn that has started always finishes (shielded), so an
+  interruption no longer loses what the caller said first.
+- **Noise filter.** `voice/transcript_filter.py` drops transcripts that are not speech
+  (subtitle phrases like "Thanks for watching", bracket tags, punctuation only, a lone "you",
+  repetition loops). Short real answers ("Yes", "Two", "Thank you") are kept. Silero VAD is
+  stricter and configurable: `VAD_ACTIVATION_THRESHOLD` (0.6), `VAD_MIN_SPEECH_SECONDS` (0.2),
+  `VAD_MIN_SILENCE_SECONDS` (0.55).
+- **Better speech model.** Local STT default is now `Systran/faster-distil-whisper-small.en`
+  (base.en invented words from noise). Hosted setups swap the provider through env as before.
+- **Natural wording.** The greeting says hello first, then the AI and recording notices, then
+  the question. The speaking-style rules ask for contractions, short varied acknowledgements,
+  natural questions, two or three options at most, and retries that name what was missed.
+  Workflow steps tell the model to acknowledge the last answer, and to rephrase when the same
+  question has to be asked again.
+
+Checks: ruff, mypy --strict, 269 unit tests pass. The live local-model test
+`test_full_call_session_with_local_model` fails the same way on the previous commit (the
+model greets again instead of checking hours), so it is not caused by these changes.
+
+### Second test call (2026-12-04, 17:04 UTC)
+
+The wording sounded natural and the noise filter held, but the booking never finished:
+- "I want a reservation for Thursday" started the flow, but Thursday was thrown away, and
+  later answers ("11 AM", "1130 Morning") were only checked against the day question.
+- Speech-to-text wrote "1130" without a colon, which wasn't read as a time.
+- The model said "one moment, let me check / book" and then waited.
+
+Fixes:
+- `WorkflowRunner` keeps clear dates and times the caller gives at any point (also in the
+  sentence that starts the flow). Times picked from such sentences use
+  `parse_time(strict=True)`, so a short answer like "Two" is never taken as a time.
+- `parse_time` reads "1130" and "930 pm" as 11:30 and 21:30.
+- Speaking style: never promise to do something later; use the tool in the same turn.
+
+The call before it failed because the local model took 42 s to load after a PC restart
+(turn limit 8 s). A hosted LLM provider doesn't have this cold start.
+
+Checks: ruff, mypy --strict, 279 unit tests.
+
+### Reply tuning with a scripted caller (2026-12-04)
+
+`scripts/conversation_check.py` runs seven scripted phone conversations against the
+configured LLM (restaurant template, in-memory calendar): a booking said all at once, step by
+step, with noise and silence, a taken time, a change at the read-back, a message for the
+manager, and an hours question. Each call is checked for the outcome (booked, message saved)
+and for how it sounds: no "one moment" promises, no robotic stock lines, no markup, short
+replies, no line said twice. Run it before a real test call:
+`uv run python scripts/conversation_check.py [-v] [name]`.
+
+Found and fixed (first run 3/7, now 7/7 on the local model):
+- The model greeted again on its first turn: the opening is now given as already spoken.
+- It said its instructions aloud ('Acknowledge the request... "Lovely, how many?"'): the
+  workflow note is a question to reword, and `to_speech` keeps only the quoted line if an
+  instruction leaks. Emoji are removed before speech.
+- "Thanks for Thursday. Thanks for two people.": acknowledgements are now one varied word.
+- Head counts said up front ("a table for four") are kept (`head_count`), as dates and times
+  already were; a change at the read-back ("actually make it four") updates the read-back.
+- A time is checked against the calendar in code as soon as day and time are known. A taken
+  time gets a fixed sentence with two free times ("Sorry, 8 pm isn't free. I can do 7:30 pm
+  or 8:30 pm."), also when the booking itself hits a conflict.
+- "8:30" with no am/pm becomes 8:30 pm when only the evening time is within opening hours.
+- Details parsed from the caller's words (dates, times, head counts) can't be overwritten by
+  the model later in the call.
+- A reply that promises to check or connect while the flow waits on a question is replaced
+  by that question.
+
+Checks: ruff, mypy --strict, 293 unit tests.

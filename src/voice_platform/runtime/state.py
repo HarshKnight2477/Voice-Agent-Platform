@@ -83,7 +83,10 @@ class ConversationState(BaseModel):
         if self.workflow_note:  # the task structure comes first
             lines.append(self.workflow_note)
         if self.opening and self.turns <= 1:
-            lines.append(f'You opened the call by saying: "{self.opening}"')
+            lines.append(
+                f'Your greeting was already spoken ("{self.opening}"). Never greet or say it '
+                "again; answer what the caller just said."
+            )
         if self.intent:
             lines.append(f"Caller's current goal: {self.intent}")
         known = {**{f"customer.{k}": v for k, v in self.customer.items()}, **self.slots}

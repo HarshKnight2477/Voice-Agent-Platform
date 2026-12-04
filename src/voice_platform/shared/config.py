@@ -108,9 +108,17 @@ class Settings(BaseSettings):
     # Speech. "local" = free open-source servers from compose.yaml (profile "speech").
     speech_provider: Literal["local"] = "local"
     local_stt_url: str = "http://127.0.0.1:8001/v1"
-    local_stt_model: str = "Systran/faster-whisper-base.en"
+    # distil-small.en: far fewer invented words on phone audio than base.en, still CPU-fast.
+    local_stt_model: str = "Systran/faster-distil-whisper-small.en"
     local_tts_url: str = "http://127.0.0.1:8880/v1"
     local_tts_voice: str = "af_heart"
+
+    # Voice activity detection (Silero), shared by every provider. Tuned for phone lines:
+    # a sound must be clearly speech (threshold) and last a moment (min speech) before it
+    # counts, so taps, breaths and background noise don't start or interrupt a turn.
+    vad_activation_threshold: float = Field(default=0.6, ge=0.3, le=0.95)
+    vad_min_speech_seconds: float = Field(default=0.2, ge=0.05, le=1.0)
+    vad_min_silence_seconds: float = Field(default=0.55, ge=0.2, le=2.0)
 
     # Requests per minute per signed-in session (or per IP when signed out).
     api_rate_limit_per_minute: int = Field(default=600, ge=10)

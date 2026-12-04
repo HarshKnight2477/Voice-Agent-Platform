@@ -114,11 +114,14 @@ def session(
 async def test_greeting_includes_disclosure_and_history_starts_with_caller() -> None:
     s, llm, _, _ = session([text("We open at eleven.")])
     greet = s.greeting()
-    assert greet.say.startswith("Just so you know, I'm an AI assistant.")
+    # Hello first, then the disclosure, then the question: it sounds like a person answering.
+    assert greet.say.index("Just so you know, I'm an AI assistant.") < greet.say.index("?")
+    assert greet.say.endswith("?")
+    assert not greet.say.startswith("Just so you know")
     await s.handle_user_turn("When do you open?")
     first = llm.requests[0]
     assert first.messages[0] == Message(role="user", text="When do you open?")
-    assert "You opened the call by saying" in first.system[-1].text
+    assert "Your greeting was already spoken" in first.system[-1].text
 
 
 async def test_tool_loop_then_reply_with_metrics() -> None:
@@ -345,10 +348,10 @@ async def test_outbound_greeting_introduces_the_business() -> None:
     s, _, _, _ = session([], safety={"recording_notice": "This call is recorded."})
     greet = s.greeting(outbound=True)
     assert "This call is recorded." in greet.say
-    assert greet.say.endswith("Hi, this is Joe's Diner calling.")
+    assert greet.say.startswith("Hi, this is Joe's Diner calling.")
     assert "thanks for calling" not in greet.say.lower()
     s2, _, _, _ = session([], outbound_greeting="Hi, it's Joe's Diner about your booking.")
-    assert s2.greeting(outbound=True).say.endswith("about your booking.")
+    assert s2.greeting(outbound=True).say.startswith("Hi, it's Joe's Diner about your booking.")
 
 
 async def test_time_limit_check_for_the_transport_timer() -> None:

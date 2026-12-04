@@ -166,7 +166,7 @@ async def test_restaurant_flow_books_the_built_in_calendar(
     app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
 ) -> None:
     """Template reservation flow end to end: spoken answers -> exact readback -> yes ->
-    booking in the calendar; a full time is offered again instead of failing."""
+    booking in the calendar; a full time is caught as soon as it's said."""
     from voice_platform.agents.templates import TEMPLATES
     from voice_platform.providers.llm.scripted import ScriptedLLMProvider
     from voice_platform.runtime.llm import LLMResponse, StopReason, Usage
@@ -198,16 +198,15 @@ async def test_restaurant_flow_books_the_built_in_calendar(
     assert s.state.workflow_key == "reservation" and s.state.workflow_awaiting == "date"
     await s.handle_user_turn("tomorrow")
     assert s.state.slots["date"] == TUESDAY.isoformat()
-    await s.handle_user_turn("half past seven")
-    assert s.state.slots["time"] == "19:30"
-    await s.handle_user_turn("four of us")
-    r = await s.handle_user_turn("my name is Raj")
-    assert r.say.startswith("Just to confirm: a table for 4 on Tuesday 1 December at 7:30 pm")
-    r = await s.handle_user_turn("yes")
-    # 19:30 overlaps the full 19:00 booking: ask for another time, keep the other details.
+    r = await s.handle_user_turn("half past seven")
+    # 19:30 overlaps the full 19:00 booking: checked in code at once, other times offered.
+    assert r.say.startswith("Sorry, 7:30 pm isn't free. I can do")
     assert s.state.workflow_status == "collecting" and "time" not in s.state.slots
+    await s.handle_user_turn("four of us")
     assert s.state.slots["party_size"] == "4"
     await s.handle_user_turn("8:30 pm then")
+    r = await s.handle_user_turn("my name is Raj")
+    assert r.say.startswith("Just to confirm: a table for 4 on Tuesday 1 December at 8:30 pm")
     r = await s.handle_user_turn("yes please")
     assert s.state.workflow_status == "done"
     async with owner_engine.connect() as conn:

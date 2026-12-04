@@ -17,8 +17,22 @@ _SPACES = re.compile(r"\s+")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 
 
+# Emoji and pictographs: a voice can't say them, and some voices spell out their names.
+_EMOJI = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\ufe0f\u200d]")
+# Small local models sometimes say their instruction out loud, then the line in quotes:
+# 'Acknowledge the request and ask the party size. "Lovely, how many of you?"'.
+_LEAKED_INSTRUCTION = re.compile(
+    r'^\s*(?:acknowledge|ask|say|respond|reply|tell|confirm|greet|offer)\b[^"\u201c]*'
+    r'["\u201c]([^"\u201d]{3,})["\u201d]\s*$',
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def to_speech(text: str, max_chars: int = MAX_SPOKEN_CHARS) -> str:
-    out = _TAGS.sub(" ", text)
+    leaked = _LEAKED_INSTRUCTION.match(text)
+    out = leaked[1] if leaked else text
+    out = _EMOJI.sub("", out)
+    out = _TAGS.sub(" ", out)
     out = _URL.sub("the link on our website", out)
     out = _MARKDOWN.sub(" ", out)
     out = _SPACES.sub(" ", out).strip()

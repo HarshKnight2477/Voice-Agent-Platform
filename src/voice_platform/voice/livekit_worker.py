@@ -38,6 +38,7 @@ from livekit.agents import (
     TurnHandlingOptions,
     cli,
     llm,
+    stt,
 )
 from livekit.plugins import silero
 
@@ -71,6 +72,7 @@ from voice_platform.tools.catalog import PLATFORM_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
 from voice_platform.voice.speech_stack import build_fallback_tts, build_stt, build_tts
+from voice_platform.voice.transcript_filter import is_noise
 
 log = get_logger(__name__)
 _background: set[asyncio.Future[None]] = set()  # keeps fire-and-forget tasks referenced
@@ -90,6 +92,7 @@ class PlatformAgent(Agent):
         self._runtime = runtime
         self._recorder = recorder
         self._lock = asyncio.Lock()
+        self._heard: set[str] = set()  # caller messages the runtime has already handled
         self.pending_action: TurnResult | None = None
 
     async def llm_node(
@@ -99,24 +102,69 @@ class PlatformAgent(Agent):
         model_settings: ModelSettings,
     ) -> AsyncIterable[str]:
         del tools, model_settings
-        caller_text = ""
-        for item in reversed(chat_ctx.items):
-            if isinstance(item, llm.ChatMessage) and item.role == "user":
-                caller_text = item.text_content or ""
-                break
-        async with self._lock:  # one turn at a time, in order
-            result = await self._runtime.handle_user_turn(caller_text)
-        await self._recorder.record_turn(
-            caller_text, result, turns=self._runtime.state.turns, intent=self._runtime.state.intent
-        )
-        if result.action is not TurnAction.CONTINUE:
-            self.pending_action = result
-        if result.say:
+        # Everything the caller said that the runtime hasn't handled yet, in order. A caller
+        # who pauses mid-sentence ("a table for Sunday... at 8") produces two turns; if the
+        # second one interrupts the first before it was handled, both parts are used.
+        unheard = [
+            item
+            for item in chat_ctx.items
+            if isinstance(item, llm.ChatMessage)
+            and item.role == "user"
+            and item.id not in self._heard
+            and (item.text_content or "").strip()
+        ]
+        if not unheard:
+            return
+        # Shielded: once started, a turn always finishes (a booking or message is never left
+        # half-done because the caller spoke again). Only the spoken reply is dropped.
+        result = await asyncio.shield(self._handle(unheard))
+        if result is not None and result.say:
             yield result.say
+
+    async def stt_node(
+        self, audio: AsyncIterable[rtc.AudioFrame], model_settings: ModelSettings
+    ) -> AsyncIterable[stt.SpeechEvent]:
+        """The provider's transcripts, minus the ones that are noise rather than speech
+        (subtitle phrases a model "hears" in line noise). A dropped transcript is treated
+        as if nothing was said: no turn, no interruption."""
+        async for event in Agent.default.stt_node(self, audio, model_settings):
+            if (
+                event.type
+                in (stt.SpeechEventType.FINAL_TRANSCRIPT, stt.SpeechEventType.INTERIM_TRANSCRIPT)
+                and event.alternatives
+                and is_noise(event.alternatives[0].text)
+            ):
+                if event.type is stt.SpeechEventType.FINAL_TRANSCRIPT:
+                    log.info("worker.transcript_dropped_as_noise")
+                continue
+            yield event
+
+    async def _handle(self, items: list[llm.ChatMessage]) -> TurnResult | None:
+        async with self._lock:  # one turn at a time, in order
+            items = [i for i in items if i.id not in self._heard]  # handled while waiting
+            if not items:
+                return None
+            caller_text = " ".join((i.text_content or "").strip() for i in items)
+            self._heard.update(i.id for i in items)
+            result = await self._runtime.handle_user_turn(caller_text)
+            await self._recorder.record_turn(
+                caller_text,
+                result,
+                turns=self._runtime.state.turns,
+                intent=self._runtime.state.intent,
+            )
+            if result.action is not TurnAction.CONTINUE:
+                self.pending_action = result
+            return result
 
 
 def prewarm(proc: JobProcess) -> None:
-    proc.userdata["vad"] = silero.VAD.load()
+    settings = _settings()
+    proc.userdata["vad"] = silero.VAD.load(
+        activation_threshold=settings.vad_activation_threshold,
+        min_speech_duration=settings.vad_min_speech_seconds,
+        min_silence_duration=settings.vad_min_silence_seconds,
+    )
 
 
 # One process kept warm so the first call doesn't wait ~4 s for a process to start.

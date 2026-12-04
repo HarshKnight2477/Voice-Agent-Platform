@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
 import pytest
 from pydantic import ValidationError
 from test_call_session import session, text, tools
 
 from voice_platform.agents.config_schema import AgentConfig, WorkflowStep
-from voice_platform.runtime.workflow import check_answer, matches
+from voice_platform.integrations.ports import Slot, SlotQuery
+from voice_platform.runtime.workflow import check_answer, head_count, matches
 
 CALLBACK = {
     "key": "callback",
@@ -154,3 +159,121 @@ async def test_cancelling_never_starts_a_booking_flow() -> None:
     s.greeting()
     await s.handle_user_turn("I need to cancel my booking")
     assert s.state.workflow_key is None
+
+
+BOOKING = {
+    "key": "reservation",
+    "name": "Table booking",
+    "triggers": ["reservation"],
+    "steps": [
+        {"slot": "date", "question": "Which day?", "kind": "date"},
+        {"slot": "time", "question": "What time?", "kind": "time"},
+        {"slot": "party_size", "question": "For how many people?", "kind": "number"},
+    ],
+    "done_message": "",
+}
+
+
+async def test_dates_and_times_said_before_being_asked_are_kept() -> None:
+    s, _, _, _ = session(
+        [text("Lovely. What time?"), text("Perfect. For how many?"), text("Great.")],
+        workflows=[BOOKING],
+    )
+    s.greeting()
+    await s.handle_user_turn("I want a reservation for Thursday.")
+    assert s.state.slots.get("date")  # kept from the first sentence
+    assert "What time?" in (s.state.workflow_note or "")
+
+    await s.handle_user_turn("1130 Morning")
+    assert s.state.slots["time"] == "11:30"
+    assert "For how many people?" in (s.state.workflow_note or "")
+
+
+async def test_a_time_given_while_asked_for_the_day_is_kept() -> None:
+    s, _, _, _ = session(
+        [text("Sure, which day?"), text("Got it, which day?"), text("Great.")],
+        workflows=[BOOKING],
+    )
+    s.greeting()
+    await s.handle_user_turn("Can I make a reservation?")
+    await s.handle_user_turn("Yes, 11 AM if that's free.")
+    assert s.state.slots["time"] == "11:00"
+    assert "date" not in s.state.slots
+    assert "Which day?" in (s.state.workflow_note or "")
+
+
+async def test_a_head_count_said_up_front_is_kept() -> None:
+    s, _, _, _ = session([text("Lovely. What time?"), text("Great.")], workflows=[BOOKING])
+    s.greeting()
+    await s.handle_user_turn("I'd like a reservation for four on Saturday")
+    assert s.state.slots["party_size"] == "4"
+    assert s.state.slots.get("date")
+    assert "time" not in s.state.slots
+
+
+@pytest.mark.parametrize(
+    "said,expected",
+    [
+        ("a table for four on Thursday at 7:30 pm", "4"),
+        ("party of 6", "6"),
+        ("two of us", "2"),
+        ("for 8 pm", None),  # a time, not a head count
+        ("for 7:30", None),
+        ("for tomorrow", None),
+    ],
+)
+def test_head_count(said: str, expected: str | None) -> None:
+    assert head_count(said) == expected
+
+
+class _Calendar:
+    """Half-hourly tables; 20:00 is taken."""
+
+    async def find_slots(self, query: SlotQuery, limit: int = 4) -> list[Slot]:
+        tz = ZoneInfo("Asia/Kolkata")
+        base = datetime.combine(query.day, time(19, 0), tz)
+        starts = [base + timedelta(minutes=30 * i) for i in range(5) if i != 2]
+        if query.preferred_time is not None:
+            want = datetime.combine(query.day, query.preferred_time, tz)
+            starts.sort(key=lambda s: abs((s - want).total_seconds()))
+        return [Slot(s, s + timedelta(hours=1)) for s in starts[:limit]]
+
+
+def _with_calendar(s: Any) -> Any:
+    s._services["scheduling"] = _Calendar()
+    return s
+
+
+async def test_a_taken_time_is_found_in_code_and_free_times_are_offered() -> None:
+    s, _, _, _ = session([text("Lovely, what time?"), text("I'll check.")], workflows=[BOOKING])
+    _with_calendar(s)
+    s.greeting()
+    await s.handle_user_turn("A reservation for Monday please")
+    r = await s.handle_user_turn("8 pm")
+    assert (
+        r.say == "Sorry, 8 pm isn't free. I can do 7:30 pm or 8:30 pm. Which would suit you better?"
+    )
+    assert "time" not in s.state.slots
+    assert s.state.workflow_awaiting == "time"
+
+
+async def test_details_from_the_caller_are_not_overwritten_by_the_model() -> None:
+    s, _, _, _ = session(
+        [
+            text("Lovely, how many people?"),
+            tools(("update_state", {"slots": {"time": "20:00"}})),
+            text("Great, how many?"),
+        ],
+        workflows=[BOOKING],
+    )
+    s.greeting()
+    await s.handle_user_turn("A reservation for Monday at 8:30 pm")
+    await s.handle_user_turn("hmm let me think")
+    assert s.state.slots["time"] == "20:30"
+
+
+async def test_a_promise_to_check_is_replaced_by_the_next_question() -> None:
+    s, _, _, _ = session([text("Let me check that for you, one moment.")], workflows=[BOOKING])
+    s.greeting()
+    r = await s.handle_user_turn("Can I make a reservation?")
+    assert r.say == "Which day?"

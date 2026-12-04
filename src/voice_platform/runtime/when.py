@@ -108,8 +108,13 @@ def parse_date(text: str, today: date) -> date | None:
     return candidate
 
 
-def parse_time(text: str) -> time | None:
+def parse_time(text: str, *, strict: bool = False) -> time | None:
+    """A time from what the caller said. `strict`: only when it is clearly a time ("7 pm",
+    "7:30", "seven in the evening", "8 o'clock"), for picking a time out of a sentence that
+    answered a different question."""
     t = text.strip().lower().replace("a.m.", "am").replace("p.m.", "pm")
+    # "1130", "930 pm": speech-to-text often writes a time without the colon.
+    t = re.sub(r"\b(1[0-2]|0?[1-9])([0-5]\d)\b(?!\s*(?:people|guests|persons))", r"\1:\2", t)
     if re.search(r"\bnoon\b", t):
         return time(12, 0)
     if re.search(r"\bmidnight\b", t):
@@ -130,10 +135,10 @@ def parse_time(text: str) -> time | None:
         or "baje" in words
         or "o'clock" in t
         or "oclock" in words
-        or len(words) <= 3  # a short answer like "at 9" is the time itself
+        or (not strict and len(words) <= 3)  # a short answer like "at 9" is the time itself
     ):
         hour, minute = int(m[1]), int(m[2] or 0)
-    else:
+    elif not strict or meridiem or "o'clock" in t or "oclock" in words:
         for i, w in enumerate(words):
             if w in _NUM_WORDS and 1 <= _NUM_WORDS[w] <= 12:
                 hour, minute = _NUM_WORDS[w], 0
@@ -157,3 +162,8 @@ def parse_time(text: str) -> time | None:
     if not 0 <= hour <= 23:
         return None
     return time(hour, minute)
+
+
+def spoken_time(at: time) -> str:
+    """How a person says a clock time: "8 pm", "11:30 am"."""
+    return at.strftime("%I:%M %p").lstrip("0").replace(":00", "").lower()

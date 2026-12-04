@@ -6,7 +6,7 @@ from datetime import date, time
 
 import pytest
 
-from voice_platform.runtime.when import parse_date, parse_time
+from voice_platform.runtime.when import parse_date, parse_time, spoken_time
 
 TODAY = date(2026, 12, 2)  # a Wednesday
 
@@ -53,3 +53,35 @@ def test_dates(said: str, expected: date | None) -> None:
 )
 def test_times(said: str, expected: time | None) -> None:
     assert parse_time(said) == expected
+
+
+@pytest.mark.parametrize(
+    "said,expected",
+    [
+        ("1130 Morning", time(11, 30)),  # speech-to-text drops the colon
+        ("930 pm", time(21, 30)),
+        ("730", time(19, 30)),  # read like "7:30", an evening table
+    ],
+)
+def test_times_written_without_a_colon(said: str, expected: time) -> None:
+    assert parse_time(said) == expected
+
+
+@pytest.mark.parametrize(
+    "said,expected",
+    [
+        ("Yes, this is 11 AM available.", time(11, 0)),
+        ("Thursday at 8 pm please", time(20, 0)),
+        ("around seven in the evening", time(19, 0)),
+        ("Two", None),  # a short answer to another question is not a time
+        ("4 people", None),
+        ("I want a reservation for Thursday.", None),
+    ],
+)
+def test_strict_times_only_take_clear_times(said: str, expected: time | None) -> None:
+    assert parse_time(said, strict=True) == expected
+
+
+def test_spoken_time() -> None:
+    assert spoken_time(time(20, 0)) == "8 pm"
+    assert spoken_time(time(11, 30)) == "11:30 am"
