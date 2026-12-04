@@ -176,12 +176,10 @@ def build_tools(
         if remote is None:
             skipped.append(f"{name}: not offered by the server")
             continue
-        if not _NAME.match(name) or name in reserved:
-            skipped.append(f"{name}: name can't be used")
-            continue
+        reason = usable(remote, reserved)
         built = _input_model(remote)
-        if built is None:
-            skipped.append(f"{name}: inputs too complex")
+        if reason or built is None:
+            skipped.append(f"{name}: {reason or 'inputs too complex'}")
             continue
         model, _ = built
         tools.append(
@@ -198,6 +196,15 @@ def spoken_readback(name: str, args: BaseModel) -> str:
     ]
     action = name.replace("_", " ")
     return f"{action}: {', '.join(parts)}" if parts else action
+
+
+def usable(tool: RemoteTool, reserved: set[str]) -> str | None:
+    """Why a server's tool can't be offered to the agent, or None if it can."""
+    if not _NAME.match(tool.name) or tool.name in reserved:
+        return "name can't be used"
+    if _input_model(tool) is None:
+        return "inputs too complex"
+    return None
 
 
 async def probe(settings: McpServerSettings, connector: McpConnector) -> list[str]:

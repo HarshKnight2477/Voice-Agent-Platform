@@ -208,6 +208,46 @@ async def check_integration(
     return _out(row)
 
 
+class McpDiscoverIn(BaseModel):
+    url: str = Field(max_length=300)
+    bearer_token: str = Field(default="", max_length=2000)
+
+
+class McpToolOut(BaseModel):
+    name: str
+    description: str
+    usable: bool
+    reason: str | None
+
+
+@router.post("/integrations/mcp/discover")
+async def discover_mcp_tools(
+    body: McpDiscoverIn,
+    _: AuthContext = require(Permission.INTEGRATIONS_MANAGE),
+) -> list[McpToolOut]:
+    """The tools an MCP server offers, so the owner can choose which ones to approve.
+    Nothing is saved; the same address checks as at call time apply."""
+    from voice_platform.integrations import mcp_tools
+    from voice_platform.tools.catalog import PLATFORM_TOOLS
+
+    if not body.url.startswith("https://"):
+        raise AppError(422, "invalid", "The address must start with https://")
+    try:
+        listed = await mcp_tools.SdkConnector(body.url, body.bearer_token).list_tools()
+    except Exception:
+        raise AppError(502, "unavailable", "That MCP server couldn't be reached.") from None
+    reserved = {t.name for t in PLATFORM_TOOLS}
+    return [
+        McpToolOut(
+            name=t.name[:100],
+            description=" ".join(t.description.split())[:300],
+            usable=(reason := mcp_tools.usable(t, reserved)) is None,
+            reason=reason,
+        )
+        for t in listed[:100]
+    ]
+
+
 @router.delete("/integrations/{integration_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def disconnect_integration(
     integration_id: uuid.UUID,
@@ -379,12 +419,18 @@ async def cancel_booking(
     booking_id: uuid.UUID,
     sm: SessionMaker,
     meta: Meta,
+    settings: AppSettings,
     ctx: AuthContext = require(Permission.AGENTS_WRITE),
 ) -> dict[str, str]:
+    """Cancel from the dashboard. A booking that is also a Google Calendar event is removed
+    there too, so the calendar never shows a slot as taken that is free."""
+    event_id: str | None = None
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         b = await s.get(Booking, booking_id, with_for_update=True)
         if b is None:
             raise AppError(404, "not_found", "Booking not found.")
+        if b.status != "cancelled" and b.external_provider == "google_calendar":
+            event_id = b.external_id
         if b.status != "cancelled":
             b.status = "cancelled"
             b.cancelled_at = datetime.now(UTC)
@@ -400,7 +446,33 @@ async def cancel_booking(
                 details={"reference": b.reference},
             )
         )
-        return {"status": b.status}
+        result = {"status": b.status}
+    if event_id:
+        result["calendar"] = await _remove_calendar_event(
+            sm, ctx.organization_id, settings, event_id
+        )
+    return result
+
+
+async def _remove_calendar_event(sm: Any, org: uuid.UUID, settings: Any, event_id: str) -> str:
+    from voice_platform.integrations.resolve import active_integrations, google_client_for
+    from voice_platform.shared.logging import get_logger
+
+    client = google_client_for(
+        sm,
+        org,
+        await active_integrations(sm, org),
+        app=settings,
+        box=SecretBox.from_settings(settings),
+    )
+    if client is None:
+        return "not_connected"
+    try:
+        await client.delete_event(event_id)
+    except Exception as exc:  # the booking stays cancelled; the owner is told
+        get_logger(__name__).warning("booking.calendar_delete_failed", error=type(exc).__name__)
+        return "not_removed"
+    return "removed"
 
 
 class MessageOut(BaseModel):

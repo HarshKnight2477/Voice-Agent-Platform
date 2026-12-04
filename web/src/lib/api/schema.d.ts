@@ -970,6 +970,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/mcp/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discover Mcp Tools
+         * @description The tools an MCP server offers, so the owner can choose which ones to approve.
+         *     Nothing is saved; the same address checks as at call time apply.
+         */
+        post: operations["discover_mcp_tools_api_v1_integrations_mcp_discover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/google_calendar/authorize": {
         parameters: {
             query?: never;
@@ -1013,7 +1034,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel Booking */
+        /**
+         * Cancel Booking
+         * @description Cancel from the dashboard. A booking that is also a Google Calendar event is removed
+         *     there too, so the calendar never shows a slot as taken that is free.
+         */
         post: operations["cancel_booking_api_v1_bookings__booking_id__cancel_post"];
         delete?: never;
         options?: never;
@@ -1749,6 +1774,27 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** McpDiscoverIn */
+        McpDiscoverIn: {
+            /** Url */
+            url: string;
+            /**
+             * Bearer Token
+             * @default
+             */
+            bearer_token: string;
+        };
+        /** McpToolOut */
+        McpToolOut: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Usable */
+            usable: boolean;
+            /** Reason */
+            reason: string | null;
         };
         /** MeResponse */
         MeResponse: {
@@ -4796,6 +4842,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_mcp_tools_api_v1_integrations_mcp_discover_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpDiscoverIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpToolOut"][];
                 };
             };
             /** @description Validation Error */

@@ -3183,6 +3183,52 @@
     }
    }
   },
+  "/api/v1/integrations/mcp/discover": {
+   "post": {
+    "tags": [
+     "integrations"
+    ],
+    "summary": "Discover Mcp Tools",
+    "description": "The tools an MCP server offers, so the owner can choose which ones to approve.\nNothing is saved; the same address checks as at call time apply.",
+    "operationId": "discover_mcp_tools_api_v1_integrations_mcp_discover_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/McpDiscoverIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/McpToolOut"
+         },
+         "type": "array",
+         "title": "Response Discover Mcp Tools Api V1 Integrations Mcp Discover Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/integrations/google_calendar/authorize": {
    "post": {
     "tags": [
@@ -3276,6 +3322,7 @@
      "integrations"
     ],
     "summary": "Cancel Booking",
+    "description": "Cancel from the dashboard. A booking that is also a Google Calendar event is removed\nthere too, so the calendar never shows a slot as taken that is free.",
     "operationId": "cancel_booking_api_v1_bookings__booking_id__cancel_post",
     "parameters": [
      {
@@ -5061,6 +5108,61 @@
      "password"
     ],
     "title": "LoginRequest"
+   },
+   "McpDiscoverIn": {
+    "properties": {
+     "url": {
+      "type": "string",
+      "maxLength": 300,
+      "title": "Url"
+     },
+     "bearer_token": {
+      "type": "string",
+      "maxLength": 2000,
+      "title": "Bearer Token",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "url"
+    ],
+    "title": "McpDiscoverIn"
+   },
+   "McpToolOut": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "description": {
+      "type": "string",
+      "title": "Description"
+     },
+     "usable": {
+      "type": "boolean",
+      "title": "Usable"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "description",
+     "usable",
+     "reason"
+    ],
+    "title": "McpToolOut"
    },
    "MeResponse": {
     "properties": {

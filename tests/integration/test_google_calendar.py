@@ -247,3 +247,30 @@ async def test_api_requires_sign_in_and_matching_state(harness: Harness) -> None
     )
     assert r.status_code == 303 and "error=invalid_state" in r.headers["location"]
     _ = timedelta
+
+
+async def test_cancelling_on_the_dashboard_removes_the_calendar_event(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from voice_platform.integrations import resolve
+
+    h = harness
+    acc = await signup(h, org="Dashboard Cafe")
+    headers = csrf(acc)
+    org = uuid.UUID(acc.json()["organization_id"])
+    fake = FakeGoogle()
+    p, _, _ = provider(h.sessions, org, fake)
+    booked = await p.book(request(clock(20, 0), name="Meera"))
+    assert len(fake.events) == 1
+    # The dashboard builds the business's own Google client; here it talks to the fake.
+    monkeypatch.setattr(resolve, "google_client_for", lambda *a, **k: p._google)
+    start = datetime.combine(TUESDAY, clock(0, 0), IST).isoformat()
+    bookings = (await h.client.get("/api/v1/bookings", params={"from": start, "days": 1})).json()
+    [b] = [x for x in bookings if x["reference"] == booked.reference]
+    r = await h.client.post(f"/api/v1/bookings/{b['id']}/cancel", headers=headers)
+    assert r.status_code == 200
+    assert r.json() == {"status": "cancelled", "calendar": "removed"}
+    assert fake.events == {}
+    # Cancelling again changes nothing and touches no calendar.
+    r = await h.client.post(f"/api/v1/bookings/{b['id']}/cancel", headers=headers)
+    assert r.json() == {"status": "cancelled"}

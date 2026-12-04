@@ -80,25 +80,35 @@ async def scheduling_for(
     calendar = NativeCalendar(
         sm, organization_id, config, CalendarSettings.from_dict(native.settings if native else None)
     )
-    google = next((i for i in found if i.provider == "google_calendar"), None)
-    if google is None or app is None or box is None or not app.google_oauth_client_id:
+    client = google_client_for(sm, organization_id, found, app=app, box=box)
+    if client is None:
         return calendar
+    return GoogleCalendarScheduling(calendar, client, sm, organization_id, config.business.name)
+
+
+def google_client_for(
+    sm: async_sessionmaker[AsyncSession],
+    organization_id: uuid.UUID,
+    integrations: list[Integration],
+    *,
+    app: Settings | None,
+    box: SecretBox | None,
+) -> GoogleCalendarClient | None:
+    """The business's Google Calendar client, if it has one connected and the platform has
+    Google sign-in set up."""
+    google = next((i for i in integrations if i.provider == "google_calendar"), None)
+    if google is None or app is None or box is None or not app.google_oauth_client_id:
+        return None
     secret = app.google_oauth_client_secret
-    return GoogleCalendarScheduling(
-        calendar,
-        GoogleCalendarClient(
-            client_id=app.google_oauth_client_id,
-            client_secret=secret.get_secret_value() if secret else "",
-            tokens=GoogleSecrets.model_validate(
-                json.loads(box.decrypt(google.credentials_encrypted or ""))
-            ),
-            calendar_id=str(google.settings.get("calendar_id", "primary")),
-            save_tokens=_saver(sm, box, organization_id, google.id),
-            mark_reauth=_reauth(sm, organization_id, google.id),
+    return GoogleCalendarClient(
+        client_id=app.google_oauth_client_id,
+        client_secret=secret.get_secret_value() if secret else "",
+        tokens=GoogleSecrets.model_validate(
+            json.loads(box.decrypt(google.credentials_encrypted or ""))
         ),
-        sm,
-        organization_id,
-        config.business.name,
+        calendar_id=str(google.settings.get("calendar_id", "primary")),
+        save_tokens=_saver(sm, box, organization_id, google.id),
+        mark_reauth=_reauth(sm, organization_id, google.id),
     )
 
 

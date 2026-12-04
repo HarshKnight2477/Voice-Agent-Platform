@@ -256,3 +256,25 @@ Found by calling the agent from MicroSIP and reviewing the call path:
   - **Live check against the public DeepWiki MCP server:** it listed 3 tools, built the approved one, reported 2 unknown names, and returned real content.
   - Backend: 340 tests, ruff, mypy --strict.
 - **Known limit:** the tool list is fetched at the start of each call. That's fine for now; caching comes in Phase 8.
+
+## Phase 6.7 — Integrations and Bookings pages
+- **Integrations page** (`/integrations`):
+  - Grouped as Bookings / Confirmations / Your systems.
+  - Each provider's form is **generated from the schema the API publishes**, so a new provider needs no new screen. Plain labels and hints are used, credentials are kept in a separate encrypted section, and anything structured gets a JSON box.
+  - Connected systems show their status (Connected / Problem / Sign in again / Paused) with **Check connection**, **Settings**, **Pause/Resume** and **Disconnect**.
+  - Google Calendar connects through sign-in, with clear messages if sign-in is cancelled or fails.
+  - Only owners and admins see it.
+- **MCP tool picker:**
+  - New `POST /api/v1/integrations/mcp/discover` lists a server's tools (nothing is saved; the same https and public-address checks apply).
+  - The owner ticks the tools to allow and marks look-up-only ones. Tools that can't be used are shown with the reason.
+  - Tried live against the public DeepWiki server: it found 3 tools; one is refused as "inputs too complex" because its input isn't a simple value. It connected, and the connection check passed.
+- **Bookings page** (`/bookings`):
+  - Today / next 7 days / next 30 days, grouped by day, with time, name, party size or service, a tap-to-call phone number, reference and source.
+  - **Cancel** (asks first). The confirmations sent are listed below, and test-outbox ones are marked "test only".
+- **Bug found and fixed:** cancelling a booking from the website didn't remove its Google Calendar event, so the calendar kept showing a free slot as taken. It is now removed, and the owner is told if Google couldn't be updated. Covered by a new test.
+- **Found while testing:** sign-up allows 5 accounts per hour from one address. That is the intended protection, but repeated local test runs use it up and the page says "Too many attempts". Locally, clear it with `redis-cli --scan --pattern "*signup:ip*" | xargs redis-cli del` inside the redis container.
+- **Softphone demo:** `uv run python scripts/demo_softphone_setup.py restaurant` puts a restaurant agent with table bookings on the demo number. It connects the built-in calendar and the test outbox, and sets hours of 11:00–23:00.
+- **Verified:**
+  - Backend: 341 tests (101 integration), ruff, mypy --strict.
+  - Web: eslint, tsc, 5 component tests.
+  - 4 browser tests: new `integrations.spec.ts` (connect the calendar with custom seats, edit settings, connect the outbox, pause/resume, check, open the MCP picker, empty Bookings page), the builder, and a real test call with captions.

@@ -100,8 +100,9 @@ PROVIDERS: dict[str, ProviderInfo] = {
         ProviderInfo(
             "native_calendar",
             "Built-in booking calendar",
-            "Take reservations and appointments with no other system. Free times come from "
-            "your opening hours; bookings show on the Bookings page.",
+            "Used by default: take reservations and appointments with no other system. Free "
+            "times come from your opening hours; bookings show on the Bookings page. Connect "
+            "it to change table sizes, booking lengths and notice.",
             ("scheduling",),
             "none",
             NoSecrets,
@@ -120,7 +121,7 @@ PROVIDERS: dict[str, ProviderInfo] = {
         ProviderInfo(
             "local_outbox",
             "Test outbox (no real messages)",
-            "Records confirmation texts and emails on the Messages page instead of sending "
+            "Shows confirmation texts and emails on the Bookings page instead of sending "
             "them. For trying things out.",
             ("sms", "email"),
             "none",

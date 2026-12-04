@@ -1,5 +1,8 @@
 """Set up a local softphone demo: call your agent from MicroSIP (or Zoiper) on this PC.
 
+  uv run python scripts/demo_softphone_setup.py              # general receptionist
+  uv run python scripts/demo_softphone_setup.py restaurant   # table bookings
+
 Creates (or refreshes) a published "Sunrise Cafe" agent on the local demo account, a
 "Local softphone" carrier and the demo business number +919800000001, then prints what to
 dial. Needs the API on :8000, the worker, docker compose --profile speech up -d, Ollama.
@@ -12,6 +15,8 @@ password is needed for this local demo; a real carrier always uses one.
 """
 
 from __future__ import annotations
+
+import sys
 
 import httpx
 
@@ -33,12 +38,31 @@ def main() -> None:
     h = {"x-csrf-token": s.json()["csrf_token"]}
     c.patch("/api/v1/organizations/current", json={"timezone": "Asia/Kolkata"}, headers=h)
 
-    agent = c.post("/api/v1/agents", json={"name": "Softphone demo"}, headers=h).json()
+    restaurant = "restaurant" in sys.argv[1:]
+    if restaurant:  # table bookings: the built-in calendar takes them, the test outbox texts
+        have = {i["provider"] for i in c.get("/api/v1/integrations").json()}
+        for provider in ("native_calendar", "local_outbox"):
+            if provider not in have:
+                c.post(
+                    "/api/v1/integrations", json={"provider": provider}, headers=h
+                ).raise_for_status()
+    agent = c.post(
+        "/api/v1/agents",
+        json={
+            "name": "Sunrise Cafe bookings" if restaurant else "Softphone demo",
+            "template_key": "restaurant_receptionist" if restaurant else "generic_receptionist",
+        },
+        headers=h,
+    ).json()
     draft = c.get(f"/api/v1/agents/{agent['id']}/configuration").json()
     cfg = draft["config"]
     cfg["business"]["name"] = "Sunrise Cafe"
     cfg["business"]["hours"] = {
-        d: [{"open": "08:00", "close": "20:00"}]
+        d: [
+            {"open": "11:00", "close": "23:00"}
+            if restaurant
+            else {"open": "08:00", "close": "20:00"}
+        ]
         for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
     }
     cfg["greeting"] = "Hi, thanks for calling Sunrise Cafe. How can I help?"
