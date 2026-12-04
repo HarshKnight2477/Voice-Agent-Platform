@@ -11,8 +11,11 @@ import {
   DIRECTION_LABEL,
   OUTCOME_LABEL,
   type Outcome,
+  USAGE_LABEL,
   formatClock,
+  formatCost,
   formatDuration,
+  formatQuantity,
   formatWhen,
   statusTone,
   useCall,
@@ -110,7 +113,8 @@ export default function CallInspectorPage() {
   const agent = agents.data?.data.find((a) => a.id === c.agent_id);
   const who = c.direction === "outbound" ? c.to_number : c.from_number;
   const timings = c.timeline.filter((e) => e.type === "turn_timing");
-  const response = average(timings.map((e) => Number(e.data.response_ms)).filter(Number.isFinite));
+  const response =
+    c.avg_response_ms ?? average(timings.map((e) => Number(e.data.response_ms)).filter(Number.isFinite));
   const model = average(
     c.timeline.filter((e) => e.type === "llm_response").map((e) => Number(e.data.latency_ms)).filter(Number.isFinite),
   );
@@ -139,9 +143,21 @@ export default function CallInspectorPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Duration" value={formatDuration(c.duration_seconds)} hint={`${c.turns} caller turns`} />
-        <StatCard label="Agent response" value={response != null ? ms(response) : "-"} hint="Average, from the caller stopping to the agent speaking" />
+        <StatCard
+          label="Agent response"
+          value={response != null ? ms(response) : "-"}
+          hint={`Average, from the caller stopping to the agent speaking${c.slowest_response_ms != null ? `. Slowest ${ms(c.slowest_response_ms)}` : ""}`}
+        />
         <StatCard label="AI model" value={model != null ? ms(model) : "-"} hint="Average time to write a reply" />
-        <StatCard label="AI usage" value={(c.input_tokens + c.output_tokens).toLocaleString()} hint={`${c.input_tokens.toLocaleString()} in, ${c.output_tokens.toLocaleString()} out (tokens)`} />
+        {c.cost_usd != null ? (
+          <StatCard
+            label="Cost"
+            value={formatCost(c.cost_usd)}
+            hint={c.cost_complete === false ? "At least this: some usage has no price set" : "What the providers charge for this call"}
+          />
+        ) : (
+          <StatCard label="AI usage" value={(c.input_tokens + c.output_tokens).toLocaleString()} hint={`${c.input_tokens.toLocaleString()} in, ${c.output_tokens.toLocaleString()} out (tokens)`} />
+        )}
       </div>
 
       {canListen && <Recording state={recording.data} loading={recording.isLoading} canDownload={can(me, "recordings.download")} />}
@@ -151,6 +167,7 @@ export default function CallInspectorPage() {
           <h2 className="mb-4 font-display text-lg font-semibold">Conversation and timeline</h2>
           <Timeline call={c} tz={tz} />
         </Card>
+        <div className="space-y-6">
         <Card className="h-fit">
           <h2 className="mb-3 font-display text-lg font-semibold">Tools used</h2>
           {c.tools.length === 0 ? (
@@ -175,8 +192,41 @@ export default function CallInspectorPage() {
             </ul>
           )}
         </Card>
+        <Usage call={c} />
+        </div>
       </div>
     </div>
+  );
+}
+
+function Usage({ call: c }: { call: CallDetail }) {
+  return (
+    <Card className="h-fit">
+      <h2 className="mb-3 font-display text-lg font-semibold">Usage</h2>
+      {c.usage.length === 0 ? (
+        <p className="text-sm text-muted">Usage is worked out when the call ends.</p>
+      ) : (
+        <ul aria-label="Usage" className="space-y-2 text-sm">
+          {c.usage.map((u) => (
+            <li key={`${u.kind}-${u.provider}-${u.model}`} className="flex items-start justify-between gap-2">
+              <span>
+                <span className="font-medium">{USAGE_LABEL[u.kind] ?? words(u.kind)}</span>
+                <span className="block text-xs text-muted">
+                  {words(u.provider)}
+                  {u.model !== "*" && u.model !== u.provider ? ` · ${u.model}` : ""}
+                </span>
+              </span>
+              <span className="text-right">
+                {formatQuantity(u)}
+                {c.cost_usd != null && (
+                  <span className="block text-xs text-muted">{u.cost_usd != null ? formatCost(u.cost_usd) : "no price set"}</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

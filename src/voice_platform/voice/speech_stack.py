@@ -49,3 +49,13 @@ def build_fallback_tts(settings: Settings) -> Any:
         api_key="not-needed",
         response_format="pcm",
     )
+
+
+def stt_identity(settings: Settings) -> tuple[str, str]:
+    """(provider, model) of the speech-to-text in use, as named in the price book."""
+    return ("speaches", settings.local_stt_model)
+
+
+def tts_identity(settings: Settings) -> tuple[str, str]:
+    """(provider, model) of the text-to-speech in use, as named in the price book."""
+    return ("kokoro", "kokoro")

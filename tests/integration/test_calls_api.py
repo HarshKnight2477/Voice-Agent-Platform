@@ -6,10 +6,11 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
-from api_harness import Harness, csrf, signup, unique_email
+from api_harness import Harness, csrf, make_harness, signup, unique_email
 from livekit import api as lkapi
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -21,6 +22,7 @@ from voice_platform.runtime.session import TurnMetrics, TurnResult
 from voice_platform.shared.config import Settings, get_settings
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import Outcome, ToolExecutionRecord
+from voice_platform.usage.costing import PriceBook, UsageLine
 
 pytestmark = pytest.mark.integration
 
@@ -221,3 +223,73 @@ async def test_call_history_filters(
     assert bad.status_code == 422
     page = (await h.client.get("/api/v1/calls", params={"limit": 2})).json()
     assert page["next_cursor"] and page["data"][0]["from_number"] is None
+
+
+async def _call_with_cost(h: Harness, sm: async_sessionmaker[AsyncSession]) -> tuple[str, str]:
+    """An ended test call with saved usage: one priced line, one with no price."""
+    headers, agent_id = await agent_with_version(h)
+    body = (
+        await h.client.post(f"/api/v1/agents/{agent_id}/test-calls", json={}, headers=headers)
+    ).json()
+    meta = json.loads(_verifier().verify(body["token"]).room_config.agents[0].metadata)
+    loaded = await load_call(sm, meta)
+    rec = CallRecorder(sm, loaded.organization_id, loaded.call_id)
+    await rec.mark_started()
+    book = PriceBook.from_dict(
+        {
+            "version": "t1",
+            "rates": [
+                {
+                    "kind": "agent_minutes",
+                    "provider": "livekit_cloud",
+                    "price_usd": 0.01,
+                    "effective_from": "2026-01-01",
+                }
+            ],
+        }
+    )
+    cost = book.price(
+        [
+            UsageLine("agent_minutes", "livekit_cloud", "*", Decimal("2.5")),
+            UsageLine("tts_characters", "somevoice", "v1", Decimal(300)),
+        ],
+        datetime.now(UTC),
+    )
+    for _ in range(2):  # saving twice keeps one row per kind, provider and model
+        await rec.save_cost(
+            cost,
+            agent_id=loaded.agent_id,
+            agent_version_id=loaded.agent_version_id,
+            avg_response_ms=850.0,
+            slowest_response_ms=1400.0,
+        )
+    await rec.end(status="completed", end_reason="caller_hung_up", outcome="answered")
+    return body["call_id"], agent_id
+
+
+async def test_call_usage_shows_and_cost_only_when_allowed(
+    harness: Harness, app_sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    # Costs hidden from businesses (the default): usage and response times only.
+    call_id, _ = await _call_with_cost(harness, app_sessions)
+    detail = (await harness.client.get(f"/api/v1/calls/{call_id}")).json()
+    assert detail["avg_response_ms"] == 850.0 and detail["slowest_response_ms"] == 1400.0
+    assert detail["cost_usd"] is None and detail["cost_complete"] is None
+    assert [(u["kind"], u["quantity"], u["unit"], u["cost_usd"]) for u in detail["usage"]] == [
+        ("agent_minutes", 2.5, "minutes", None),
+        ("tts_characters", 300.0, "characters", None),
+    ]
+    listed = (await harness.client.get("/api/v1/calls")).json()["data"][0]
+    assert listed["avg_response_ms"] == 850.0 and listed["cost_usd"] is None
+
+
+async def test_owner_sees_costs_when_the_platform_shows_them(
+    app_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    async for h in make_harness(app_sessions, show_costs_to_businesses=True):
+        call_id, _ = await _call_with_cost(h, app_sessions)
+        detail = (await h.client.get(f"/api/v1/calls/{call_id}")).json()
+        assert detail["cost_usd"] == 0.025
+        assert detail["cost_complete"] is False  # the voice has no price set
+        assert [u["cost_usd"] for u in detail["usage"]] == [0.025, None]
+        assert (await h.client.get("/api/v1/calls")).json()["data"][0]["cost_usd"] == 0.025

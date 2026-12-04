@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -77,6 +80,11 @@ class Call(Base):
     turns: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    # Worked out when the call ends (see usage/costing.py). Cost is the providers' cost.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    cost_complete: Mapped[bool | None] = mapped_column(Boolean)
+    avg_response_ms: Mapped[float | None] = mapped_column(Float)
+    slowest_response_ms: Mapped[float | None] = mapped_column(Float)
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
@@ -204,4 +212,35 @@ class CallRecording(Base):
         default=_now,
         server_default=func.now(),
         onupdate=_now,
+    )
+
+
+class UsageRecord(Base):
+    """What one call used of one provider's service (minutes, characters, tokens), and its
+    cost from the price book in effect when the call happened. One row per call, kind,
+    provider and model, so saving the same call twice changes nothing."""
+
+    __tablename__ = "usage_records"
+    __table_args__ = (
+        UniqueConstraint("call_id", "kind", "provider", "model"),
+        Index("ix_usage_records_org_created", "organization_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    organization_id: Mapped[uuid.UUID] = _org_fk()
+    call_id: Mapped[uuid.UUID] = _call_fk()
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False
+    )
+    agent_version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agent_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(14, 8))
+    price_book_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=func.now()
     )

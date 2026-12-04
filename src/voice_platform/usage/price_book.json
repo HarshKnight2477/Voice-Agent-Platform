@@ -1,0 +1,23 @@
+{
+  "version": "2026-12-04",
+  "currency": "USD",
+  "notes": "Provider prices per unit. A rate applies from effective_from until a newer rate for the same kind, provider and model. model '*' matches any model. Add rates for the providers you host with; usage with no rate is saved but its cost is shown as unknown.",
+  "rates": [
+    {"kind": "agent_minutes", "provider": "livekit_self_hosted", "model": "*", "price_usd": 0, "per": 1, "effective_from": "2026-01-01", "source": "Own server: a fixed monthly cost, not per call"},
+    {"kind": "web_minutes", "provider": "livekit_self_hosted", "model": "*", "price_usd": 0, "per": 1, "effective_from": "2026-01-01", "source": "Own server"},
+    {"kind": "sip_minutes", "provider": "livekit_self_hosted", "model": "*", "price_usd": 0, "per": 1, "effective_from": "2026-01-01", "source": "Own server"},
+
+    {"kind": "agent_minutes", "provider": "livekit_cloud", "model": "*", "price_usd": 0.01, "per": 1, "effective_from": "2026-12-04", "source": "LiveKit Cloud pricing, Ship plan, agent session minute after included minutes, checked 2026-12-04"},
+    {"kind": "web_minutes", "provider": "livekit_cloud", "model": "*", "price_usd": 0.0005, "per": 1, "effective_from": "2026-12-04", "source": "LiveKit Cloud pricing, Ship plan, WebRTC participant minute, checked 2026-12-04"},
+    {"kind": "sip_minutes", "provider": "livekit_cloud", "model": "*", "price_usd": 0.004, "per": 1, "effective_from": "2026-12-04", "source": "LiveKit Cloud pricing, Ship plan, third-party SIP minute, checked 2026-12-04"},
+
+    {"kind": "phone_minutes", "provider": "byo_carrier", "model": "*", "price_usd": 0, "per": 1, "effective_from": "2026-01-01", "source": "The business's own carrier bills the business directly"},
+
+    {"kind": "stt_minutes", "provider": "speaches", "model": "*", "price_usd": 0, "per": 1, "effective_from": "2026-01-01", "source": "Local open-source model"},
+    {"kind": "tts_characters", "provider": "kokoro", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"},
+    {"kind": "llm_input_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"},
+    {"kind": "llm_cached_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"},
+    {"kind": "llm_cache_write_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"},
+    {"kind": "llm_output_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"}
+  ]
+}

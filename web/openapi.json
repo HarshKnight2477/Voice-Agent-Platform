@@ -4153,6 +4153,30 @@
       ],
       "title": "Duration Seconds"
      },
+     "avg_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avg Response Ms",
+      "description": "Average time from the caller stopping to the agent starting to speak"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd",
+      "description": "What the call cost in provider charges. Only for roles that can view costs, and only when the platform shows costs to businesses."
+     },
      "input_tokens": {
       "type": "integer",
       "title": "Input Tokens"
@@ -4160,6 +4184,36 @@
      "output_tokens": {
       "type": "integer",
       "title": "Output Tokens"
+     },
+     "slowest_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Slowest Response Ms"
+     },
+     "cost_complete": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Complete",
+      "description": "False when some usage has no price set, so the cost is a lower bound"
+     },
+     "usage": {
+      "items": {
+       "$ref": "#/components/schemas/UsageOut"
+      },
+      "type": "array",
+      "title": "Usage"
      },
      "transcript": {
       "anyOf": [
@@ -4208,8 +4262,13 @@
      "started_at",
      "ended_at",
      "duration_seconds",
+     "avg_response_ms",
+     "cost_usd",
      "input_tokens",
      "output_tokens",
+     "slowest_response_ms",
+     "cost_complete",
+     "usage",
      "transcript",
      "timeline",
      "tools"
@@ -4344,6 +4403,30 @@
        }
       ],
       "title": "Duration Seconds"
+     },
+     "avg_response_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avg Response Ms",
+      "description": "Average time from the caller stopping to the agent starting to speak"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd",
+      "description": "What the call cost in provider charges. Only for roles that can view costs, and only when the platform shows costs to businesses."
      }
     },
     "type": "object",
@@ -4363,7 +4446,9 @@
      "created_at",
      "started_at",
      "ended_at",
-     "duration_seconds"
+     "duration_seconds",
+     "avg_response_ms",
+     "cost_usd"
     ],
     "title": "CallSummary"
    },
@@ -6135,6 +6220,7 @@
      "recordings.read",
      "recordings.download",
      "analytics.read",
+     "usage.read",
      "integrations.manage",
      "api_keys.manage",
      "audit.read"
@@ -7044,6 +7130,52 @@
      "url"
     ],
     "title": "UrlDocumentCreate"
+   },
+   "UsageOut": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "title": "Kind"
+     },
+     "provider": {
+      "type": "string",
+      "title": "Provider"
+     },
+     "model": {
+      "type": "string",
+      "title": "Model"
+     },
+     "quantity": {
+      "type": "number",
+      "title": "Quantity"
+     },
+     "unit": {
+      "type": "string",
+      "title": "Unit"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd",
+      "description": "None when hidden or when no price is set"
+     }
+    },
+    "type": "object",
+    "required": [
+     "kind",
+     "provider",
+     "model",
+     "quantity",
+     "unit",
+     "cost_usd"
+    ],
+    "title": "UsageOut"
    },
    "ValidationError": {
     "properties": {

@@ -13,7 +13,9 @@ import {
   type CallFilters,
   type CallSummary,
   type Outcome,
+  formatCost,
   formatDuration,
+  formatMs,
   formatWhen,
   statusTone,
   useCallHistory,
@@ -175,8 +177,14 @@ function CallRow({ call: c, agent, tz }: { call: CallSummary; agent?: string; tz
           <span className="block text-muted">
             {formatWhen(c.created_at, tz)} · {agent ?? "Agent"} · {formatDuration(c.duration_seconds)} · {c.turns}{" "}
             {c.turns === 1 ? "turn" : "turns"}
+            {c.avg_response_ms != null ? ` · replies in ${formatMs(c.avg_response_ms)}` : ""}
           </span>
         </span>
+        {c.cost_usd != null && (
+          <span className="text-muted tabular-nums" title="What the providers charge for this call">
+            {formatCost(c.cost_usd)}
+          </span>
+        )}
         {c.outcome && c.outcome in OUTCOME_LABEL && <Badge tone={c.outcome === "task_completed" ? "success" : "neutral"}>{OUTCOME_LABEL[c.outcome as Outcome] ?? c.outcome}</Badge>}
         <Badge tone={statusTone(c.status)}>{c.status.replace("_", " ")}</Badge>
         <ChevronRight aria-hidden className="size-4 text-muted" />

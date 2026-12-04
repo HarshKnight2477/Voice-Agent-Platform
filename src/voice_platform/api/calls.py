@@ -24,7 +24,14 @@ from voice_platform.api.pagination import (
     encode_cursor,
 )
 from voice_platform.audit.models import AuditLog
-from voice_platform.calls.models import Call, CallEvent, CallMessage, CallRecording, ToolExecution
+from voice_platform.calls.models import (
+    Call,
+    CallEvent,
+    CallMessage,
+    CallRecording,
+    ToolExecution,
+    UsageRecord,
+)
 from voice_platform.calls.service import (
     CallSetupError,
     create_outbound_call,
@@ -33,10 +40,12 @@ from voice_platform.calls.service import (
 )
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.runtime.outcome import CallOutcome
+from voice_platform.shared.config import Settings
 from voice_platform.telephony.ports import TelephonyError, TelephonyProvider
 from voice_platform.telephony.service import TelephonySetupError, normalize_e164
 from voice_platform.tenancy.models import Organization
 from voice_platform.tenancy.permissions import Permission
+from voice_platform.usage.costing import UNIT
 
 router = APIRouter(prefix="/api/v1", tags=["calls"])
 
@@ -86,6 +95,22 @@ class CallSummary(BaseModel):
     started_at: datetime | None
     ended_at: datetime | None
     duration_seconds: float | None
+    avg_response_ms: float | None = Field(
+        description="Average time from the caller stopping to the agent starting to speak"
+    )
+    cost_usd: float | None = Field(
+        description="What the call cost in provider charges. Only for roles that can view "
+        "costs, and only when the platform shows costs to businesses."
+    )
+
+
+class UsageOut(BaseModel):
+    kind: str
+    provider: str
+    model: str
+    quantity: float
+    unit: str
+    cost_usd: float | None = Field(description="None when hidden or when no price is set")
 
 
 class TranscriptLine(BaseModel):
@@ -115,12 +140,21 @@ class ToolAuditOut(BaseModel):
 class CallDetail(CallSummary):
     input_tokens: int
     output_tokens: int
+    slowest_response_ms: float | None
+    cost_complete: bool | None = Field(
+        description="False when some usage has no price set, so the cost is a lower bound"
+    )
+    usage: list[UsageOut]
     transcript: list[TranscriptLine] | None  # None = you lack calls.transcript.read
     timeline: list[TimelineEvent]
     tools: list[ToolAuditOut]
 
 
-def _summary(c: Call) -> CallSummary:
+def costs_visible(ctx: AuthContext, settings: Settings) -> bool:
+    return bool(settings.show_costs_to_businesses) and Permission.USAGE_READ in ctx.permissions
+
+
+def _summary(c: Call, *, show_cost: bool = False) -> CallSummary:
     duration = (c.ended_at - c.started_at).total_seconds() if c.ended_at and c.started_at else None
     return CallSummary(
         id=c.id,
@@ -139,6 +173,8 @@ def _summary(c: Call) -> CallSummary:
         started_at=c.started_at,
         ended_at=c.ended_at,
         duration_seconds=duration,
+        avg_response_ms=c.avg_response_ms,
+        cost_usd=float(c.cost_usd) if show_cost and c.cost_usd is not None else None,
     )
 
 
@@ -194,6 +230,7 @@ async def start_test_call(
 @router.get("/calls")
 async def list_calls(
     sm: SessionMaker,
+    settings: AppSettings,
     ctx: AuthContext = require(Permission.CALLS_READ),
     limit: Limit = DEFAULT_LIMIT,
     cursor: Cursor = None,
@@ -231,16 +268,20 @@ async def list_calls(
         rows = list(await s.scalars(apply_keyset(stmt, Call.created_at, Call.id, cursor, limit)))
     page = rows[:limit]
     return Page(
-        data=[_summary(c) for c in page],
+        data=[_summary(c, show_cost=costs_visible(ctx, settings)) for c in page],
         next_cursor=encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None,
     )
 
 
 @router.get("/calls/{call_id}")
 async def get_call(
-    call_id: uuid.UUID, sm: SessionMaker, ctx: AuthContext = require(Permission.CALLS_READ)
+    call_id: uuid.UUID,
+    sm: SessionMaker,
+    settings: AppSettings,
+    ctx: AuthContext = require(Permission.CALLS_READ),
 ) -> CallDetail:
     can_read_transcript = Permission.CALLS_TRANSCRIPT_READ in ctx.permissions
+    show_cost = costs_visible(ctx, settings)
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         call = await s.get(Call, call_id)
         if call is None:
@@ -273,11 +314,31 @@ async def get_call(
                 .limit(1000)
             )
         )
-    base = _summary(call).model_dump()
+        usage = list(
+            await s.scalars(
+                select(UsageRecord)
+                .where(UsageRecord.call_id == call_id)
+                .order_by(UsageRecord.kind, UsageRecord.provider, UsageRecord.model)
+            )
+        )
+    base = _summary(call, show_cost=show_cost).model_dump()
     return CallDetail(
         **base,
         input_tokens=call.input_tokens,
         output_tokens=call.output_tokens,
+        slowest_response_ms=call.slowest_response_ms,
+        cost_complete=call.cost_complete if show_cost else None,
+        usage=[
+            UsageOut(
+                kind=u.kind,
+                provider=u.provider,
+                model=u.model,
+                quantity=float(u.quantity),
+                unit=UNIT.get(u.kind, ""),
+                cost_usd=float(u.cost_usd) if show_cost and u.cost_usd is not None else None,
+            )
+            for u in usage
+        ],
         transcript=[
             TranscriptLine(
                 seq=m.seq, role=m.role, text=m.text, latency_ms=m.latency_ms, at=m.created_at

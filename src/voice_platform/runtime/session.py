@@ -183,6 +183,8 @@ class CallSession:
         )
         self._silences = 0
         self._started_at: datetime | None = None
+        # Tokens per model tier over the whole call, for costing when it ends.
+        self.usage_by_tier: dict[str, Usage] = {}
         self.ended = False
         self._knowledge: list[Snippet] | None = None  # passages for the current turn
         self.tools, unavailable = registry.toolset(
@@ -366,6 +368,9 @@ class CallSession:
             metrics.llm_calls += 1
             metrics.llm_latency_ms += response.latency_ms
             metrics.usage = _add_usage(metrics.usage, response.usage)
+            self.usage_by_tier[tier] = _add_usage(
+                self.usage_by_tier.get(tier, Usage()), response.usage
+            )
             events.append(
                 {
                     "type": "llm_response",

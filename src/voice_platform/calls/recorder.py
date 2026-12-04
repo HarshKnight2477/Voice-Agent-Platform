@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.calls.models import (
@@ -21,12 +22,14 @@ from voice_platform.calls.models import (
     CallMessage,
     CallRecording,
     ToolExecution,
+    UsageRecord,
 )
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.runtime.session import TurnResult
 from voice_platform.shared.logging import get_logger
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import ToolExecutionRecord
+from voice_platform.usage.costing import CallCost
 
 log = get_logger(__name__)
 
@@ -157,6 +160,51 @@ class CallRecorder:
                     end_reason=end_reason[:64],
                     outcome=outcome,
                     ended_at=datetime.now(UTC),
+                )
+            )
+
+    async def save_cost(
+        self,
+        cost: CallCost,
+        *,
+        agent_id: uuid.UUID,
+        agent_version_id: uuid.UUID,
+        avg_response_ms: float | None,
+        slowest_response_ms: float | None,
+    ) -> None:
+        """What the call used and cost, and how quickly the agent answered. Saving twice
+        keeps the first usage rows (one per call, kind, provider and model)."""
+        async with self._tx() as s:
+            if cost.lines:
+                await s.execute(
+                    insert(UsageRecord)
+                    .values(
+                        [
+                            {
+                                "organization_id": self._org,
+                                "call_id": self._call,
+                                "agent_id": agent_id,
+                                "agent_version_id": agent_version_id,
+                                "kind": p.line.kind,
+                                "provider": p.line.provider[:40],
+                                "model": p.line.model[:120],
+                                "quantity": p.line.quantity,
+                                "cost_usd": p.cost_usd,
+                                "price_book_version": cost.price_book_version[:40],
+                            }
+                            for p in cost.lines
+                        ]
+                    )
+                    .on_conflict_do_nothing(index_elements=["call_id", "kind", "provider", "model"])
+                )
+            await s.execute(
+                update(Call)
+                .where(Call.id == self._call)
+                .values(
+                    cost_usd=cost.total_usd,
+                    cost_complete=cost.complete,
+                    avg_response_ms=avg_response_ms,
+                    slowest_response_ms=slowest_response_ms,
                 )
             )
 

@@ -46,6 +46,11 @@ test("a test call connects and shows the agent's greeting as captions", async ({
   await expect(page.getByRole("heading", { name: "Test call", level: 1 })).toBeVisible();
   await expect(page.getByText("Greeting played")).toBeVisible();
   await expect(page.getByText(/AI assistant/).first()).toBeVisible();
+  // What the call used, worked out when it ended; the local stack costs nothing.
+  const usage = page.getByRole("list", { name: "Usage" });
+  await expect(usage).toContainText("Agent time", { timeout: 15_000 });
+  await expect(usage).toContainText("Agent voice");
+  await expect(page.getByText("Cost", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "All calls" }).click();
   await expect(page.getByRole("heading", { name: "Calls", level: 1 })).toBeVisible();
 });

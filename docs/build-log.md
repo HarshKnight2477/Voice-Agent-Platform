@@ -375,3 +375,44 @@ Checks: ruff, mypy --strict, 293 unit tests.
 - **Tests:** 2 unit tests (results, timing), 1 integration test (filters), and the browser
   test-call test now opens the call in the history and the inspector. Backend 397 passed;
   web 4 e2e and 5 component tests passed.
+
+## Phase 7.2 — Cost and latency per call
+
+- **Price book as data** (`usage/price_book.json`, or your own file via `PRICE_BOOK_PATH`):
+  - Rates per kind, provider and model, each with an `effective_from` date.
+  - The newest rate in effect on the call's date applies, and an exact model beats `*`.
+  - Old calls keep the prices of their day.
+  - The bundled book prices the local stack (self-hosted LiveKit, Speaches, Kokoro, Ollama)
+    and the business's own carrier at $0.
+  - It also has LiveKit Cloud's per-minute rates (Ship plan, checked 2026-12-04): agent
+    session $0.01, browser connection $0.0005 and phone connection $0.004.
+  - Usage with no rate is still saved. Its cost shows as "no price set", and the call total
+    is marked as a minimum. This is the case for the hosted LLM until you add your model's
+    prices.
+- **What a call used** (`usage/costing.py`, worker `call_cost()`):
+  - agent minutes, browser or phone connection minutes and phone-line minutes;
+  - speech-to-text minutes and voice characters (from LiveKit's session usage);
+  - AI tokens per model (read, cached, cache write, written).
+  - Worked out once the call ends and saved as `usage_records`, one row per call, kind,
+    provider and model, so a second save changes nothing. Each row is tied to the business,
+    call, agent and agent version.
+  - The total goes on the call. A costing failure is logged and never stops the call from
+    closing.
+- **Latency:** each call stores its average and slowest response times (caller stops
+  speaking until the agent starts), from LiveKit's per-turn timings.
+- **Who sees costs:**
+  - Provider costs are internal. They appear only when `SHOW_COSTS_TO_BUSINESSES=true` (off
+    by default, on in the local `.env`), and only to roles with the new `usage.read`
+    permission (Owner and Admin; migration 0011).
+  - Usage amounts and response times are shown to everyone who can see calls.
+- **Web:**
+  - The calls list shows the average reply time, and the cost when allowed.
+  - The inspector has a Cost card (or AI usage when costs are hidden), the slowest response,
+    and a Usage card with each line's amount and cost.
+- **Tests:**
+  - 8 unit tests: effective dates, exact model before `*`, unpriced usage, bad rates, phone
+    vs web lines, the bundled book, and the worker's sums.
+  - 2 integration tests: usage shown without costs by default; costs shown to the Owner when
+    enabled; saving twice keeps one row.
+  - The browser test call checks the Usage card and Cost.
+  - Backend 407 passed; web 4 e2e and 5 component tests passed.

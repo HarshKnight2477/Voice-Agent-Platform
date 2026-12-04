@@ -32,6 +32,7 @@ class Permission(StrEnum):
     RECORDINGS_READ = "recordings.read"
     RECORDINGS_DOWNLOAD = "recordings.download"
     ANALYTICS_READ = "analytics.read"
+    USAGE_READ = "usage.read"
     INTEGRATIONS_MANAGE = "integrations.manage"
     API_KEYS_MANAGE = "api_keys.manage"
     AUDIT_READ = "audit.read"
@@ -132,6 +133,7 @@ PERMISSION_DESCRIPTIONS: dict[Permission, str] = {
     P.CALLS_TRANSCRIPT_READ: "Read call transcripts",
     P.RECORDINGS_READ: "Listen to call recordings",
     P.RECORDINGS_DOWNLOAD: "Download call recordings",
+    P.USAGE_READ: "View what calls cost",
     P.ANALYTICS_READ: "View analytics",
     P.INTEGRATIONS_MANAGE: "Connect and configure integrations",
     P.API_KEYS_MANAGE: "Create and revoke API keys",

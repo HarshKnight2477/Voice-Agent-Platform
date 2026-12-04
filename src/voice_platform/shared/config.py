@@ -113,6 +113,13 @@ class Settings(BaseSettings):
     local_tts_url: str = "http://127.0.0.1:8880/v1"
     local_tts_voice: str = "af_heart"
 
+    # Call costs. Prices come from a versioned price book (a data file, never code): the
+    # bundled one prices the free local stack and LiveKit Cloud; point this at your own copy
+    # when hosting to add the providers you use. Provider costs are internal: businesses see
+    # them only when show_costs_to_businesses is on (handy when you run the platform yourself).
+    price_book_path: str | None = None
+    show_costs_to_businesses: bool = False
+
     # Voice activity detection (Silero), shared by every provider. Tuned for phone lines:
     # a sound must be clearly speech (threshold) and last a moment (min speech) before it
     # counts, so taps, breaths and background noise don't start or interrupt a turn.

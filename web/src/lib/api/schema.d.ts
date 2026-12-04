@@ -1356,10 +1356,29 @@ export interface components {
             ended_at: string | null;
             /** Duration Seconds */
             duration_seconds: number | null;
+            /**
+             * Avg Response Ms
+             * @description Average time from the caller stopping to the agent starting to speak
+             */
+            avg_response_ms: number | null;
+            /**
+             * Cost Usd
+             * @description What the call cost in provider charges. Only for roles that can view costs, and only when the platform shows costs to businesses.
+             */
+            cost_usd: number | null;
             /** Input Tokens */
             input_tokens: number;
             /** Output Tokens */
             output_tokens: number;
+            /** Slowest Response Ms */
+            slowest_response_ms: number | null;
+            /**
+             * Cost Complete
+             * @description False when some usage has no price set, so the cost is a lower bound
+             */
+            cost_complete: boolean | null;
+            /** Usage */
+            usage: components["schemas"]["UsageOut"][];
             /** Transcript */
             transcript: components["schemas"]["TranscriptLine"][] | null;
             /** Timeline */
@@ -1416,6 +1435,16 @@ export interface components {
             ended_at: string | null;
             /** Duration Seconds */
             duration_seconds: number | null;
+            /**
+             * Avg Response Ms
+             * @description Average time from the caller stopping to the agent starting to speak
+             */
+            avg_response_ms: number | null;
+            /**
+             * Cost Usd
+             * @description What the call cost in provider charges. Only for roles that can view costs, and only when the platform shows costs to businesses.
+             */
+            cost_usd: number | null;
         };
         /** CarrierCreate */
         CarrierCreate: {
@@ -2098,7 +2127,7 @@ export interface components {
          * Permission
          * @enum {string}
          */
-        Permission: "org.read" | "org.update" | "org.delete" | "billing.manage" | "members.read" | "members.invite" | "members.update_role" | "members.remove" | "agents.read" | "agents.write" | "agents.publish" | "knowledge.read" | "knowledge.write" | "phone_numbers.read" | "phone_numbers.manage" | "calls.read" | "calls.outbound" | "calls.transcript.read" | "recordings.read" | "recordings.download" | "analytics.read" | "integrations.manage" | "api_keys.manage" | "audit.read";
+        Permission: "org.read" | "org.update" | "org.delete" | "billing.manage" | "members.read" | "members.invite" | "members.update_role" | "members.remove" | "agents.read" | "agents.write" | "agents.publish" | "knowledge.read" | "knowledge.write" | "phone_numbers.read" | "phone_numbers.manage" | "calls.read" | "calls.outbound" | "calls.transcript.read" | "recordings.read" | "recordings.download" | "analytics.read" | "usage.read" | "integrations.manage" | "api_keys.manage" | "audit.read";
         /** Personality */
         Personality: {
             /** @default friendly */
@@ -2472,6 +2501,24 @@ export interface components {
             url: string;
             /** Title */
             title?: string | null;
+        };
+        /** UsageOut */
+        UsageOut: {
+            /** Kind */
+            kind: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Quantity */
+            quantity: number;
+            /** Unit */
+            unit: string;
+            /**
+             * Cost Usd
+             * @description None when hidden or when no price is set
+             */
+            cost_usd: number | null;
         };
         /** ValidationError */
         ValidationError: {

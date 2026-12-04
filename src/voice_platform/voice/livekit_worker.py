@@ -25,6 +25,7 @@ import os
 import time
 import uuid
 from collections.abc import AsyncIterable
+from datetime import UTC, datetime
 from typing import Any
 
 from livekit import rtc
@@ -63,6 +64,7 @@ from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
 from voice_platform.providers.embeddings.factory import build_embedding_provider
 from voice_platform.providers.llm.factory import build_llm_provider
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
+from voice_platform.runtime.llm import Usage
 from voice_platform.runtime.outcome import call_outcome
 from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAction, TurnResult
 from voice_platform.shared.config import Settings, get_settings
@@ -72,7 +74,14 @@ from voice_platform.telephony.ports import CallNotAnswered, TelephonyError
 from voice_platform.tools.catalog import PLATFORM_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
-from voice_platform.voice.speech_stack import build_fallback_tts, build_stt, build_tts
+from voice_platform.usage.costing import CallCost, PriceBook, call_usage, transport_provider
+from voice_platform.voice.speech_stack import (
+    build_fallback_tts,
+    build_stt,
+    build_tts,
+    stt_identity,
+    tts_identity,
+)
 from voice_platform.voice.transcript_filter import is_noise
 
 log = get_logger(__name__)
@@ -197,6 +206,60 @@ def turn_timing(role: str, metrics: dict[str, float]) -> dict[str, Any]:
     if out:
         out["speaker"] = "caller" if role == "user" else "agent"
     return out
+
+
+def speech_used(model_usage: list[Any]) -> tuple[float, int]:
+    """(seconds of caller audio transcribed, characters spoken) from LiveKit's usage summary."""
+    seconds = sum(
+        float(getattr(u, "audio_duration", 0) or 0)
+        for u in model_usage
+        if getattr(u, "type", "") == "stt_usage"
+    )
+    chars = sum(
+        int(getattr(u, "characters_count", 0) or 0)
+        for u in model_usage
+        if getattr(u, "type", "") == "tts_usage"
+    )
+    return seconds, chars
+
+
+def call_cost(
+    settings: Settings,
+    book: PriceBook,
+    *,
+    channel: str,
+    duration_seconds: float,
+    model_usage: list[Any],
+    usage_by_tier: dict[str, Usage],
+    at: datetime,
+) -> CallCost:
+    """What the call used, priced from the book in effect at `at`."""
+    stt_seconds, tts_chars = speech_used(model_usage)
+    tier_model = {
+        "fast": settings.llm_model_fast,
+        "balanced": settings.llm_model_balanced,
+        "deep": settings.llm_model_deep,
+    }
+    llm_lines = [
+        (
+            settings.llm_provider,
+            tier_model.get(tier) or tier,
+            u.input_tokens,
+            u.cache_read_tokens,
+            u.cache_write_tokens,
+            u.output_tokens,
+        )
+        for tier, u in usage_by_tier.items()
+    ]
+    lines = call_usage(
+        duration_seconds=duration_seconds,
+        channel=channel,
+        transport=transport_provider(settings.livekit_url),
+        stt=(*stt_identity(settings), stt_seconds),
+        tts=(*tts_identity(settings), tts_chars),
+        llm=llm_lines,
+    )
+    return book.price(lines, at)
 
 
 async def _warm(warm_up: Any) -> None:
@@ -405,6 +468,33 @@ async def entrypoint(ctx: JobContext) -> None:
 
     end_reason = {"value": "caller_hung_up", "status": "completed"}
     recording: dict[str, str] = {}
+    started: dict[str, float] = {}  # monotonic time the call was answered
+    response_ms: list[float] = []  # caller stops speaking -> agent starts, per reply
+
+    async def save_cost() -> None:
+        if "at" not in started:
+            return
+        try:
+            cost = call_cost(
+                settings,
+                PriceBook.load(settings.price_book_path),
+                channel=loaded.channel,
+                duration_seconds=time.monotonic() - started["at"],
+                model_usage=list(session.usage.model_usage),
+                usage_by_tier=runtime.usage_by_tier,
+                at=datetime.now(UTC),
+            )
+            await recorder.save_cost(
+                cost,
+                agent_id=loaded.agent_id,
+                agent_version_id=loaded.agent_version_id,
+                avg_response_ms=round(sum(response_ms) / len(response_ms), 1)
+                if response_ms
+                else None,
+                slowest_response_ms=max(response_ms, default=None),
+            )
+        except Exception as exc:  # costs must never stop the call from being closed
+            log.error("worker.cost_failed", call_id=str(loaded.call_id), error=repr(exc))
 
     async def on_shutdown(*_: Any) -> None:
         try:
@@ -414,6 +504,7 @@ async def entrypoint(ctx: JobContext) -> None:
                     await recorder.recording_stopped()
                 except Exception as exc:
                     log.error("worker.recording_stop_failed", error=type(exc).__name__)
+            await save_cost()
             await recorder.end(
                 status=end_reason["status"],
                 end_reason=end_reason["value"],
@@ -431,6 +522,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
     await session.start(room=ctx.room, agent=agent)
     await recorder.mark_started()
+    started["at"] = time.monotonic()
     if loaded.config.safety.recording_notice.strip() and settings.recordings_enabled:
         # Recorded only when the greeting tells the caller so (the notice is part of it).
         # Started alongside the greeting so it never delays the first words.
@@ -469,6 +561,8 @@ async def entrypoint(ctx: JobContext) -> None:
                 **{k: round(v, 3) for k, v in numbers.items()},
             )
             timing = turn_timing(str(role), numbers)
+            if "response_ms" in timing:
+                response_ms.append(float(timing["response_ms"]))
             if timing:  # shown on the call inspector's timeline
                 task = asyncio.ensure_future(recorder.event("turn_timing", **timing))
                 _background.add(task)

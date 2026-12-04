@@ -9,6 +9,7 @@ export type CallSummary = components["schemas"]["CallSummary"];
 export type CallDetail = components["schemas"]["CallDetail"];
 export type CallFilters = NonNullable<paths["/api/v1/calls"]["get"]["parameters"]["query"]>;
 export type Outcome = NonNullable<CallFilters["outcome"]>;
+export type UsageLine = components["schemas"]["UsageOut"];
 
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   task_completed: "Task done",
@@ -56,6 +57,37 @@ export function formatDuration(seconds: number | null | undefined): string {
   if (seconds == null) return "-";
   const s = Math.round(seconds);
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+/** What each kind of usage is called on the call page. */
+export const USAGE_LABEL: Record<string, string> = {
+  agent_minutes: "Agent time",
+  web_minutes: "Browser connection",
+  sip_minutes: "Phone connection",
+  phone_minutes: "Phone line",
+  stt_minutes: "Speech to text",
+  tts_characters: "Agent voice",
+  llm_input_tokens: "AI model, read",
+  llm_cached_tokens: "AI model, read from cache",
+  llm_cache_write_tokens: "AI model, saved to cache",
+  llm_output_tokens: "AI model, written",
+};
+
+export function formatQuantity(u: Pick<UsageLine, "quantity" | "unit">): string {
+  if (u.unit === "minutes") {
+    return u.quantity < 1 ? `${Math.round(u.quantity * 60)} s` : `${u.quantity.toFixed(1)} min`;
+  }
+  return `${Math.round(u.quantity).toLocaleString()} ${u.unit}`;
+}
+
+/** Small amounts keep enough decimals to be seen: a call often costs a fraction of a cent. */
+export function formatCost(usd: number): string {
+  if (usd === 0) return "$0.00";
+  return usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
+}
+
+export function formatMs(v: number): string {
+  return v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`;
 }
 
 export function useCallHistory(filters: CallFilters) {
