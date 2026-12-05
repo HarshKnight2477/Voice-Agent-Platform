@@ -1,0 +1,41 @@
+# Rehearse the hosted stack on a development PC before renting a server.
+# Uses the hosted images and settings checks (APP_ENV=staging, HTTPS, SMTP), with the PC's
+# own development services standing in for the outside world: LiveKit, Ollama and the speech
+# servers from the root compose.yaml, and a local mail catcher (smtp_sink.py).
+#
+#   uv run python deploy/rehearsal/make_env.py          # writes deploy/.env for the rehearsal
+#   uv run python deploy/rehearsal/smtp_sink.py &        # prints account emails
+#   docker compose -f deploy/compose.yaml -f deploy/rehearsal/compose.rehearsal.yaml up -d --build
+#   open https://localhost (Caddy's own certificate: the browser will warn)
+#
+# Stop the PC's own agent worker first, so test calls reach the one in the container.
+
+services:
+  caddy:
+    volumes:
+      # Replaces ./sites: adds HTTPS in front of the PC's development LiveKit.
+      - ./rehearsal/sites:/etc/caddy/sites:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  api:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  worker:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  migrate:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  livekit-relay:
+    # The PC's development LiveKit offers media only at 127.0.0.1 (its --node-ip), which inside
+    # the worker container is the container itself. This shares the worker's network and
+    # relays its 127.0.0.1:7881 (WebRTC over TCP) to the PC. Not needed with LiveKit Cloud or
+    # a real LiveKit server.
+    image: ${APP_IMAGE:-voice-platform-app:latest}
+    network_mode: "service:worker"
+    restart: unless-stopped
+    command: ["python", "/relay/tcp_relay.py", "7881", "host.docker.internal", "7881"]
+    volumes:
+      - ./rehearsal/tcp_relay.py:/relay/tcp_relay.py:ro
+    depends_on:
+      - worker

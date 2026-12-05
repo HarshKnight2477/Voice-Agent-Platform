@@ -507,3 +507,34 @@ Checks: ruff, mypy --strict, 293 unit tests.
   - 1 browser test on the local model: add suggested tests, write one, edit, run, and read
     the results and the version badge.
   - Backend 416 passed; web e2e and 5 component tests passed.
+
+## Phase 8.1 — Ready to host
+- **Images.** One platform image (`Dockerfile`: API by default; worker and migrations by
+  command; 1.29 GB) and a dashboard image (`web/Dockerfile`, Next.js standalone, 419 MB).
+  Both run as an unprivileged user and hold no secrets.
+- **One-server hosting** (`deploy/compose.yaml`, project `voice-platform-hosted` so it never
+  touches the development containers): Caddy with automatic HTTPS (`/api` to the API, the
+  rest to the dashboard), dashboard, API, worker (drains live calls on deploy), migrations,
+  PostgreSQL, Redis, optional speech servers. `deploy/.env.example` lists every value.
+- **Startup checks** for staging and production: https app address, wss LiveKit address,
+  strong secrets, SMTP email, a real embedding model, the Anthropic key when it is the model.
+- **Account emails over SMTP** (`EMAIL_PROVIDER=smtp`); failures are logged, never the link.
+- **Pages for the email links**, found missing by the rehearsal (they gave 404): confirm
+  email, forgot and reset password, accept an invitation (sign in or create an account,
+  then come back). Sign-in and sign-up return to a `?next=` path on this site only.
+- **Worker warm-up** now loads the model provider's library, which had stalled each new
+  call's first turn by 1.4 s.
+- **CI** (`.github/workflows/ci.yml`): lint, types, every test against real PostgreSQL and
+  Redis, dashboard checks and build, `pip-audit` and `pnpm audit` (both clean; PostCSS
+  pinned to 8.5.34), both images built, hosted compose validated.
+- **Rehearsal on this PC** (`deploy/rehearsal/`): the hosted images with APP_ENV=staging on
+  https://localhost, using this PC's LiveKit, Ollama and speech servers and a local mail
+  catcher. A small relay lets the containerised worker reach the PC's LiveKit media (not
+  needed with LiveKit Cloud). Results through HTTPS: sign-up, builder, test call answered
+  by the containerised worker, agent tests, analytics, integrations, and the new email
+  flows (confirm, invite and join, forgot and reset password) all passed: 8 browser tests.
+- Tests: backend 429 passed (one agent-test queue test failed once while the dev API's
+  own queue worker was running against the same database; passes on its own), web 7
+  component tests, new browser test `account-emails.spec.ts`.
+- Not yet: S3 storage for recordings and uploads (recordings off when hosted), a Team page
+  to send invitations from the dashboard (the API exists).

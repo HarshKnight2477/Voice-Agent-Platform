@@ -1,13 +1,17 @@
 """Outgoing account emails behind a small port.
 
-No email provider is connected yet. Locally, LocalDevEmailSender writes the link to the
-console so sign-up and password reset can be tried end to end. It refuses to run in
-staging or production, where a real provider must be configured.
+Locally, LocalDevEmailSender writes the link to the console so sign-up and password reset
+can be tried end to end; it refuses to run in staging or production. Hosted environments
+send through any SMTP server (EMAIL_PROVIDER=smtp).
 """
 
 from __future__ import annotations
 
+import asyncio
+import smtplib
+import ssl
 from dataclasses import dataclass
+from email.message import EmailMessage
 from typing import Protocol
 
 from voice_platform.shared.config import Environment, Settings
@@ -36,3 +40,64 @@ class LocalDevEmailSender:
         # Local development only: the link contains a live single-use token.
         print(f"\n[dev email] {email.kind} for {email.to}: {email.link}\n")
         log.info("email.sent_dev", kind=email.kind)
+
+
+_SUBJECTS = {
+    "verify_email": "Confirm your email address",
+    "reset_password": "Reset your password",
+    "invitation": "You've been invited to join a business",
+}
+_BODIES = {
+    "verify_email": "Confirm your email address by opening this link:",
+    "reset_password": (
+        "Someone asked to reset your password. If it was you, open this link to choose a new "
+        "one. If not, you can ignore this email."
+    ),
+    "invitation": "You've been invited to help manage voice agents. Open this link to join:",
+}
+
+
+class SmtpEmailSender:
+    """Sends account emails through the platform's own SMTP server (not a business's).
+
+    A failed send is logged, not raised: the person can ask for the email again, and the
+    request that triggered it (sign-up, invitation) still succeeds."""
+
+    def __init__(self, settings: Settings) -> None:
+        if not (settings.smtp_host and settings.smtp_from):
+            raise RuntimeError("SMTP_HOST and SMTP_FROM must be set for EMAIL_PROVIDER=smtp")
+        self._host, self._port = settings.smtp_host, settings.smtp_port
+        self._user = settings.smtp_username
+        self._password = settings.smtp_password.get_secret_value() if settings.smtp_password else ""
+        self._from, self._starttls = settings.smtp_from, settings.smtp_starttls
+
+    def _message(self, email: AccountEmail) -> EmailMessage:
+        mail = EmailMessage()
+        mail["From"], mail["To"] = self._from, email.to
+        mail["Subject"] = _SUBJECTS.get(email.kind, "A message about your account")
+        intro = _BODIES.get(email.kind, "Open this link:")
+        mail.set_content(f"{intro}\n\n{email.link}\n\nThis link works once and expires soon.\n")
+        return mail
+
+    def _deliver(self, email: AccountEmail) -> None:
+        with smtplib.SMTP(self._host, self._port, timeout=10) as smtp:
+            if self._starttls:
+                smtp.starttls(context=ssl.create_default_context())
+            if self._user:
+                smtp.login(self._user, self._password)
+            smtp.send_message(self._message(email))
+
+    async def send(self, email: AccountEmail) -> None:
+        try:
+            await asyncio.to_thread(self._deliver, email)
+        except (OSError, smtplib.SMTPException) as exc:
+            # Never log the link: it holds a live single-use token.
+            log.error("email.failed", kind=email.kind, error=type(exc).__name__)
+            return
+        log.info("email.sent", kind=email.kind)
+
+
+def build_email_sender(settings: Settings) -> EmailSender:
+    if settings.email_provider == "smtp":
+        return SmtpEmailSender(settings)
+    return LocalDevEmailSender(settings)

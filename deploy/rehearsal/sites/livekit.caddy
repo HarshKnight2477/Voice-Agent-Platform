@@ -1,0 +1,4 @@
+# Rehearsal only: HTTPS in front of the PC's development LiveKit server.
+livekit.localhost {
+	reverse_proxy host.docker.internal:7880
+}

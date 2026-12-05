@@ -62,7 +62,7 @@ from voice_platform.integrations.resolve import (
 from voice_platform.integrations.service import messaging_for
 from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
 from voice_platform.providers.embeddings.factory import build_embedding_provider
-from voice_platform.providers.llm.factory import build_llm_provider
+from voice_platform.providers.llm.factory import build_llm_provider, preload_llm_provider
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.runtime.llm import Usage
 from voice_platform.runtime.outcome import call_outcome
@@ -175,9 +175,10 @@ def prewarm(proc: JobProcess) -> None:
         min_speech_duration=settings.vad_min_speech_seconds,
         min_silence_duration=settings.vad_min_silence_seconds,
     )
+    preload_llm_provider(settings)
 
 
-# One process kept warm so the first call doesn't wait ~4 s for a process to start.
+# Processes kept warm so a call doesn't wait ~4 s for one to start (WORKER_IDLE_PROCESSES).
 server = AgentServer(num_idle_processes=1)
 server.setup_fnc = prewarm
 
@@ -655,6 +656,11 @@ def main() -> None:
     os.environ.setdefault("LIVEKIT_URL", s.livekit_url)
     os.environ.setdefault("LIVEKIT_API_KEY", s.livekit_api_key)
     os.environ.setdefault("LIVEKIT_API_SECRET", s.livekit_api_secret.get_secret_value())
+    # On a deploy (SIGTERM) the worker takes no new calls and waits for live ones to finish.
+    server.update_options(
+        num_idle_processes=s.worker_idle_processes,
+        drain_timeout=s.worker_drain_timeout_seconds,
+    )
     cli.run_app(server)
 
 

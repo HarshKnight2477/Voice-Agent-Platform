@@ -1,0 +1,167 @@
+# Hosting on one server: the dashboard, API, agent worker, database and Redis behind Caddy
+# (automatic HTTPS). Media goes through LiveKit: LiveKit Cloud, or your own LiveKit server
+# on a separate machine (see docs/deployment.md).
+#
+#   cp .env.example .env      # fill in every value
+#   docker compose up -d --build
+#   docker compose --profile speech up -d    # also run the free speech servers here
+#
+# Only Caddy (80/443) is reachable from outside. Everything else talks on the private network.
+
+# Its own project name, so it never shares containers or volumes with the development
+# compose.yaml (project "voice-platform") on the same machine.
+name: voice-platform-hosted
+
+x-app: &app
+  image: ${APP_IMAGE:-voice-platform-app:latest}
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  env_file: .env
+  environment: &app-env
+    # Built from the parts in .env so they can't drift apart.
+    DATABASE_URL: postgresql://voice_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-voice_platform}
+    MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:-voice}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-voice_platform}
+    REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
+    PUBLIC_APP_URL: https://${APP_DOMAIN:?set APP_DOMAIN}
+    COOKIE_SECURE: "true"
+  volumes:
+    - knowledge:/data/knowledge
+    - recordings:/data/recordings
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_started
+      api:
+        condition: service_healthy
+
+  web:
+    image: ${WEB_IMAGE:-voice-platform-web:latest}
+    build:
+      context: ../web
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/sign-in').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      # Only Caddy can reach the API, so its X-Forwarded-For is trusted for client addresses.
+      FORWARDED_ALLOW_IPS: "*"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  worker:
+    # The agent worker. On a deploy it stops taking calls and lets live ones finish
+    # (WORKER_DRAIN_TIMEOUT_SECONDS); give Docker at least that long before it force-stops.
+    <<: *app
+    command: ["python", "-m", "voice_platform.voice.livekit_worker", "start"]
+    stop_grace_period: ${WORKER_STOP_GRACE:-61m}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # LiveKit's own health endpoint: 200 when connected to LiveKit and ready for calls.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  migrate:
+    # Brings the database schema up to date and sets the app role's password, then exits.
+    <<: *app
+    restart: "no"
+    command: ["python", "-m", "voice_platform.cli", "db-setup"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-voice}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-voice_platform}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ---- Free speech servers on this machine (optional): --profile speech ----
+  # Point LOCAL_STT_URL=http://stt:8000/v1 and LOCAL_TTS_URL=http://tts:8880/v1 at them.
+  stt:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    profiles: ["speech"]
+    restart: unless-stopped
+    environment:
+      WHISPER__TTL: "-1"
+      WHISPER__COMPUTE_TYPE: int8
+      _UNSTABLE_VAD_FILTER: "true"
+      ENABLE_UI: "false"
+    volumes:
+      - stt-models:/home/ubuntu/.cache/huggingface/hub
+
+  tts:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    profiles: ["speech"]
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  redis-data:
+  knowledge:
+  recordings:
+  stt-models:

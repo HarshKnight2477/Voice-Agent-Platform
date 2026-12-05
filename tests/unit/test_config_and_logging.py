@@ -44,3 +44,53 @@ def test_logs_are_json_and_mask_sensitive_keys(capsys: pytest.CaptureFixture[str
     assert line["password"] == "***"
     assert line["api_key"] == "***"
     assert line["user"] == "u1"
+
+
+def _hosted(settings: Settings, **over: object) -> Settings:
+    values: dict[str, object] = {
+        "app_env": Environment.PRODUCTION,
+        "database_url": settings.database_url,
+        "redis_url": settings.redis_url,
+        "app_secret_key": SecretStr("x" * 40),
+        "credentials_master_key": SecretStr("k"),
+        "public_app_url": "https://app.example.com",
+        "livekit_url": "http://livekit:7880",
+        "livekit_public_url": "wss://livekit.example.com",
+        "livekit_api_key": "prodkey",
+        "livekit_api_secret": SecretStr("s" * 40),
+        "email_provider": "smtp",
+        "smtp_host": "smtp.example.com",
+        "smtp_from": "Voice <no-reply@example.com>",
+        "llm_provider": "anthropic",
+        "anthropic_api_key": SecretStr("key"),
+        **over,
+    }
+    return Settings(_env_file=None, **values)  # type: ignore[call-arg, arg-type]
+
+
+def test_hosted_settings_accept_a_complete_production_setup(settings: Settings) -> None:
+    s = _hosted(settings)
+    assert s.browser_livekit_url == "wss://livekit.example.com"
+
+
+@pytest.mark.parametrize(
+    ("over", "problem"),
+    [
+        ({"public_app_url": "http://app.example.com"}, "PUBLIC_APP_URL"),
+        ({"livekit_public_url": "", "livekit_url": "ws://livekit:7880"}, "LIVEKIT_PUBLIC_URL"),
+        ({"livekit_api_secret": SecretStr("secret")}, "LIVEKIT_API_SECRET"),
+        ({"email_provider": "console"}, "EMAIL_PROVIDER"),
+        ({"smtp_host": ""}, "EMAIL_PROVIDER"),
+        ({"anthropic_api_key": None}, "ANTHROPIC_API_KEY"),
+        ({"embedding_provider": "hashing"}, "EMBEDDING_PROVIDER"),
+    ],
+)
+def test_hosted_settings_refuse_local_only_values(
+    settings: Settings, over: dict[str, object], problem: str
+) -> None:
+    with pytest.raises(ValidationError, match=problem):
+        _hosted(settings, **over)
+
+
+def test_browser_livekit_url_defaults_to_the_server_one(settings: Settings) -> None:
+    assert settings.browser_livekit_url == settings.livekit_url

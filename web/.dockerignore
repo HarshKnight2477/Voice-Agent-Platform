@@ -1,0 +1,10 @@
+node_modules
+.next
+e2e
+test-results
+playwright-report
+*.tsbuildinfo
+.env
+.env.*
+shot-tmp.mjs
+openapi.json

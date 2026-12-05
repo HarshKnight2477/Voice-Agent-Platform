@@ -1,0 +1,5 @@
+# pnpm settings for the dashboard (a single package, not a multi-package workspace).
+overrides:
+  # Next.js ships an old PostCSS with known file-read and path-traversal issues
+  # (GHSA-r28c-9q8g-f849 and others); use the patched release Tailwind already uses.
+  "next>postcss": "8.5.34"

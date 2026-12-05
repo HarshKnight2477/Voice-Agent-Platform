@@ -58,7 +58,8 @@ class LiveKitProvider:
     name = "livekit"
 
     def __init__(self, settings: Settings) -> None:
-        self._url = settings.livekit_url
+        self._url = settings.livekit_url  # how this server reaches LiveKit
+        self._browser_url = settings.browser_livekit_url  # how callers' browsers reach it
         self._key = settings.livekit_api_key
         self._secret = settings.livekit_api_secret.get_secret_value()
         self._agent_name = settings.livekit_agent_name
@@ -97,7 +98,7 @@ class LiveKitProvider:
             .to_jwt()
         )
         return WebJoin(
-            server_url=self._url, token=token, room=room, expires_at=datetime.now(UTC) + ttl
+            server_url=self._browser_url, token=token, room=room, expires_at=datetime.now(UTC) + ttl
         )
 
     async def check_reachable(self) -> None:

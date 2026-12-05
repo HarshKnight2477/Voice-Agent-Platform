@@ -1,0 +1,22 @@
+# HTTPS for the dashboard (certificates are issued and renewed automatically once APP_DOMAIN
+# points at this server). /api goes straight to the API; everything else to the dashboard.
+# The API's health checks and docs are not routed, so they stay private.
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}
+
+# Extra sites (for example a LiveKit server proxied by this Caddy) go in ./sites/*.caddy.
+import /etc/caddy/sites/*.caddy

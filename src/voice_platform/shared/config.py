@@ -71,8 +71,15 @@ class Settings(BaseSettings):
     livekit_url: str = "ws://127.0.0.1:7880"
     livekit_api_key: str = "devkey"
     livekit_api_secret: SecretStr = SecretStr("secret")
+    # The address browsers use for test calls, when it differs from the one this server uses
+    # (hosted: wss://livekit.example.com for browsers, http://livekit:7880 inside the network).
+    livekit_public_url: str = ""
     # Dispatch name the agent worker registers under. Explicit dispatch only.
     livekit_agent_name: str = "voice-agent"
+    # Agent worker: processes kept ready for the next call, and how long a stopping worker
+    # waits for calls in progress to finish (never cut a call short on a deploy).
+    worker_idle_processes: int = Field(default=1, ge=0, le=32)
+    worker_drain_timeout_seconds: int = Field(default=3600, ge=0, le=4 * 3600)
     # Recordings: the egress service writes to recordings_egress_path (inside its container);
     # the API reads the same files from recordings_dir (on this machine).
     recordings_egress_path: str = "/out"
@@ -129,6 +136,16 @@ class Settings(BaseSettings):
     vad_min_speech_seconds: float = Field(default=0.2, ge=0.05, le=1.0)
     vad_min_silence_seconds: float = Field(default=0.55, ge=0.2, le=2.0)
 
+    # Account emails (verify email, reset password, invitations). "console" prints them, for
+    # local development only; hosted environments send through an SMTP server.
+    email_provider: Literal["console", "smtp"] = "console"
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: SecretStr | None = None
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+
     # Requests per minute per signed-in session (or per IP when signed out).
     api_rate_limit_per_minute: int = Field(default=600, ge=10)
     session_ttl_hours: int = Field(default=24 * 14, ge=1, le=24 * 90)
@@ -148,7 +165,30 @@ class Settings(BaseSettings):
                 )
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true outside local/test")
+            self._check_hosted()
         return self
+
+    def _check_hosted(self) -> None:
+        """Settings that only make sense on this PC, refused when the platform is hosted."""
+        problems: list[str] = []
+        if not self.public_app_url.startswith("https://"):
+            problems.append("PUBLIC_APP_URL must start with https://")
+        if not self.browser_livekit_url.startswith("wss://"):
+            problems.append("LIVEKIT_PUBLIC_URL (or LIVEKIT_URL) must start with wss://")
+        if len(self.livekit_api_secret.get_secret_value()) < 32:
+            problems.append("LIVEKIT_API_SECRET must be at least 32 characters")
+        if self.email_provider != "smtp" or not (self.smtp_host and self.smtp_from):
+            problems.append("EMAIL_PROVIDER must be smtp, with SMTP_HOST and SMTP_FROM set")
+        if self.llm_provider == "anthropic" and not self.anthropic_api_key:
+            problems.append("ANTHROPIC_API_KEY must be set when LLM_PROVIDER=anthropic")
+        if self.embedding_provider == "hashing":
+            problems.append("EMBEDDING_PROVIDER=hashing is a test stand-in; use a real model")
+        if problems:
+            raise ValueError("; ".join(problems) + f" (APP_ENV={self.app_env.value})")
+
+    @property
+    def browser_livekit_url(self) -> str:
+        return self.livekit_public_url or self.livekit_url
 
     @property
     def allowed_origins(self) -> list[str]:

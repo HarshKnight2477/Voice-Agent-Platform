@@ -31,7 +31,7 @@ from voice_platform.api import (
 )
 from voice_platform.api.dependencies import CSRF_HEADER, SESSION_COOKIE
 from voice_platform.api.errors import install_error_handlers
-from voice_platform.identity.email import LocalDevEmailSender
+from voice_platform.identity.email import build_email_sender
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
 from voice_platform.infrastructure.health import LiveDependencyChecker
 from voice_platform.infrastructure.redis import create_redis
@@ -102,8 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.sessionmaker = create_sessionmaker(engine)
         app.state.dependency_checker = LiveDependencyChecker(engine, redis)
         app.state.rate_limiter = RedisRateLimiter(redis)
-        # A real email provider replaces this before staging (it refuses to run there).
-        app.state.email_sender = LocalDevEmailSender(settings)
+        app.state.email_sender = build_email_sender(settings)
         app.state.telephony = LiveKitProvider(settings)
         app.state.knowledge_store = LocalFileStore(settings.knowledge_dir)
         embedder = build_embedding_provider(settings)

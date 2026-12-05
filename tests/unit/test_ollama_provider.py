@@ -7,7 +7,11 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from voice_platform.providers.llm.factory import LLMConfigurationError, build_llm_provider
+from voice_platform.providers.llm.factory import (
+    LLMConfigurationError,
+    build_llm_provider,
+    preload_llm_provider,
+)
 from voice_platform.providers.llm.ollama_provider import OllamaLLMProvider
 from voice_platform.runtime.llm import (
     LLMRequest,
@@ -154,3 +158,19 @@ def test_factory_selects_provider_from_settings() -> None:
         ).name
         == "anthropic"
     )
+
+
+def test_preload_imports_the_chosen_provider_without_building_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from voice_platform.providers.llm import factory
+
+    imported: list[str] = []
+    monkeypatch.setattr(factory.importlib, "import_module", imported.append)
+    # No API key needed: warm-up only imports, it doesn't build a client.
+    preload_llm_provider(settings(llm_provider="anthropic"))
+    preload_llm_provider(settings())
+    assert imported == [
+        "voice_platform.providers.llm.anthropic_provider",
+        "voice_platform.providers.llm.ollama_provider",
+    ]
