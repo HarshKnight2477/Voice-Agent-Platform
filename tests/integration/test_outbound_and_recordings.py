@@ -322,3 +322,24 @@ async def test_carrier_update_resends_numbers_and_delete_needs_no_numbers(
     r = await h.client.delete(f"/api/v1/carriers/{carrier_id}", headers=headers)
     assert r.status_code == 204
     assert (await h.client.get("/api/v1/carriers")).json()["data"] == []
+
+
+async def test_outgoing_calls_per_hour_are_capped_per_business(
+    app_sessions: async_sessionmaker[AsyncSession], fake: FakeTelephony, tmp_path: Path
+) -> None:
+    """A taken-over account can't run up a phone bill: new calls stop at the hourly cap."""
+    async for h in make_harness(
+        app_sessions, telephony=fake, recordings_dir=str(tmp_path), outbound_calls_per_hour=2
+    ):
+        headers, n, _ = await _setup(h)
+        body = {"phone_number_id": n["id"], "consent_confirmed": True}
+        for _ in range(2):
+            r = await h.client.post(
+                "/api/v1/calls/outbound", json={**body, "to": number()}, headers=headers
+            )
+            assert r.status_code == 202, r.text
+        refused = await h.client.post(
+            "/api/v1/calls/outbound", json={**body, "to": number()}, headers=headers
+        )
+        assert refused.status_code == 429
+        assert len(fake.dispatched) == 2

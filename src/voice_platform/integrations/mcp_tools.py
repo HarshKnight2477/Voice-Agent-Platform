@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 
 from voice_platform.knowledge.fetch import FetchError, check_url
 from voice_platform.shared.logging import get_logger
+from voice_platform.shared.net_guard import public_transport_mcp
 from voice_platform.tools.base import SideEffect, ToolContext, ToolDefinition, ToolFailure
 
 log = get_logger(__name__)
@@ -94,7 +95,12 @@ class SdkConnector:
         headers = {"authorization": f"Bearer {self._token}"} if self._token else {}
         async with asyncio.timeout(timeout_s), AsyncExitStack() as stack:
             http = await stack.enter_async_context(
-                httpx2.AsyncClient(headers=headers, timeout=timeout_s, follow_redirects=False)
+                httpx2.AsyncClient(
+                    headers=headers,
+                    timeout=timeout_s,
+                    follow_redirects=False,
+                    transport=public_transport_mcp(),
+                )
             )
             read, write = (
                 await stack.enter_async_context(streamable_http_client(self._url, http_client=http))

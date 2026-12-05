@@ -13,7 +13,15 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
-from voice_platform.api.dependencies import AppSettings, AuthContext, Meta, SessionMaker, require
+from voice_platform.api.dependencies import (
+    AppSettings,
+    AuthContext,
+    Meta,
+    SessionMaker,
+    get_rate_limiter,
+    rate_limit,
+    require,
+)
 from voice_platform.api.errors import AppError
 from voice_platform.api.pagination import (
     DEFAULT_LIMIT,
@@ -41,6 +49,7 @@ from voice_platform.calls.service import (
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.runtime.outcome import CallOutcome
 from voice_platform.shared.config import Settings
+from voice_platform.shared.rate_limit import RateLimiter
 from voice_platform.telephony.ports import TelephonyError, TelephonyProvider
 from voice_platform.telephony.service import TelephonySetupError, normalize_e164
 from voice_platform.tenancy.models import Organization
@@ -387,6 +396,8 @@ async def start_outbound_call(
     sm: SessionMaker,
     meta: Meta,
     telephony: Telephony,
+    settings: AppSettings,
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     ctx: AuthContext = require(Permission.CALLS_OUTBOUND),
 ) -> OutboundCallOut:
     """Have an agent call someone. Returns at once; the call's status shows whether it was
@@ -399,6 +410,13 @@ async def start_outbound_call(
         to = normalize_e164(body.to)
     except TelephonySetupError as exc:
         raise AppError(exc.status, exc.code, exc.message) from None
+    # Per business, whoever starts them: limits what a taken-over account can run up.
+    await rate_limit(
+        limiter,
+        f"outbound:org:{ctx.organization_id}",
+        limit=settings.outbound_calls_per_hour,
+        window_seconds=3600,
+    )
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         org = await s.get(Organization, ctx.organization_id)
         assert org is not None

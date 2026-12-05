@@ -148,6 +148,9 @@ class Settings(BaseSettings):
 
     # Requests per minute per signed-in session (or per IP when signed out).
     api_rate_limit_per_minute: int = Field(default=600, ge=10)
+    # Outgoing calls a business can start per hour: caps the damage (toll fraud) if an
+    # account is taken over. Live calls are never cut off; only new ones are refused.
+    outbound_calls_per_hour: int = Field(default=60, ge=1, le=10_000)
     session_ttl_hours: int = Field(default=24 * 14, ge=1, le=24 * 90)
     # Secure cookies need HTTPS. Defaults on; .env sets it false only for local http.
     cookie_secure: bool = True

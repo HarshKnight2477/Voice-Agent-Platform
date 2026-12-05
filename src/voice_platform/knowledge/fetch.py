@@ -10,12 +10,13 @@ check and the connection).
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import socket
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+
+from voice_platform.shared.net_guard import is_public_ip, public_transport
 
 MAX_BYTES = 3 * 1024 * 1024
 MAX_REDIRECTS = 3
@@ -34,20 +35,6 @@ class FetchedPage:
     data: bytes
 
 
-def _is_public(ip: str) -> bool:
-    addr = ipaddress.ip_address(ip)
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        addr = addr.ipv4_mapped
-    return not (
-        addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_multicast
-        or addr.is_reserved
-        or addr.is_unspecified
-    )
-
-
 async def check_url(url: str) -> None:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -61,7 +48,7 @@ async def check_url(url: str) -> None:
     except socket.gaierror as exc:
         raise FetchError("That website couldn't be found.") from exc
     ips = {str(info[4][0]) for info in infos}
-    if not ips or not all(_is_public(ip) for ip in ips):
+    if not ips or not all(is_public_ip(ip) for ip in ips):
         raise FetchError("That address points to a private network and can't be used.")
 
 
@@ -71,6 +58,7 @@ async def fetch_page(url: str, client: httpx.AsyncClient | None = None) -> Fetch
         timeout=TIMEOUT_S,
         follow_redirects=False,
         headers={"User-Agent": "VoiceAgentPlatform-KnowledgeFetcher/1.0"},
+        transport=public_transport(),
     )
     try:
         current = url

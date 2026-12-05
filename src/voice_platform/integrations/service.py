@@ -234,14 +234,15 @@ async def _probe(provider: str, secrets: dict[str, Any], settings: dict[str, Any
         import smtplib
 
         def _login() -> None:
-            import socket
+            from voice_platform.shared.net_guard import smtp_public
 
-            from voice_platform.knowledge.fetch import _is_public
-
-            ips = {str(i[4][0]) for i in socket.getaddrinfo(settings["host"], settings["port"])}
-            if not ips or not all(_is_public(ip) for ip in ips):
-                raise IntegrationError("invalid", "That mail server address isn't allowed.")
-            with smtplib.SMTP(settings["host"], int(settings["port"]), timeout=10) as smtp:
+            try:
+                smtp = smtp_public(settings["host"], int(settings["port"]))
+            except LookupError as exc:
+                raise IntegrationError(
+                    "invalid", "That mail server address isn't allowed."
+                ) from exc
+            with smtp:
                 if settings.get("starttls", True):
                     import ssl
 

@@ -6,7 +6,7 @@ import io
 
 import pytest
 
-from voice_platform.knowledge.fetch import FetchError, _is_public, check_url
+from voice_platform.knowledge.fetch import FetchError, check_url
 from voice_platform.knowledge.parsing import (
     TARGET_WORDS,
     ParseError,
@@ -19,6 +19,7 @@ from voice_platform.knowledge.parsing import (
 from voice_platform.knowledge.retrieval import keyword_query
 from voice_platform.providers.embeddings.hashing import HashingEmbeddingProvider
 from voice_platform.runtime.knowledge import worth_looking_up
+from voice_platform.shared.net_guard import is_public_ip
 
 
 def test_markdown_keeps_headings() -> None:
@@ -108,10 +109,11 @@ def test_instructions_aimed_at_the_ai_are_flagged() -> None:
 @pytest.mark.parametrize(
     "ip,public",
     [("8.8.8.8", True), ("10.0.0.5", False), ("127.0.0.1", False), ("169.254.169.254", False),
-     ("192.168.1.1", False), ("::1", False), ("::ffff:127.0.0.1", False), ("2606:4700::1", True)],
+     ("192.168.1.1", False), ("::1", False), ("::ffff:127.0.0.1", False), ("2606:4700::1", True),
+     ("100.64.0.1", False), ("0.0.0.0", False), ("172.18.0.3", False), ("fd00::1", False)],  # noqa: S104
 )  # fmt: skip
 def test_only_public_addresses_are_fetchable(ip: str, public: bool) -> None:
-    assert _is_public(ip) is public
+    assert is_public_ip(ip) is public
 
 
 async def test_private_and_odd_urls_are_refused() -> None:

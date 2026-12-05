@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import smtplib
-import socket
 import ssl
 import uuid
 from email.message import EmailMessage
@@ -26,7 +25,7 @@ from voice_platform.integrations.ports import (
     MessagingProvider,
     OutgoingMessage,
 )
-from voice_platform.knowledge.fetch import _is_public
+from voice_platform.shared.net_guard import smtp_public
 
 
 class LocalOutbox:
@@ -97,15 +96,16 @@ class SmtpEmail:
         self._from, self._starttls = from_address, starttls
 
     def _deliver(self, message: OutgoingMessage) -> None:
-        # Only public mail servers: a business can't point this at our internal network.
-        ips = {str(i[4][0]) for i in socket.getaddrinfo(self._host, self._port)}
-        if not ips or not all(_is_public(ip) for ip in ips):
-            raise IntegrationError("invalid", "That mail server address isn't allowed.")
         mail = EmailMessage()
         mail["From"], mail["To"] = self._from, message.to
         mail["Subject"] = message.subject or "Your booking"
         mail.set_content(message.body)
-        with smtplib.SMTP(self._host, self._port, timeout=10) as smtp:
+        # Only public mail servers: a business can't point this at our internal network.
+        try:
+            smtp = smtp_public(self._host, self._port)
+        except LookupError as exc:
+            raise IntegrationError("invalid", "That mail server address isn't allowed.") from exc
+        with smtp:
             if self._starttls:
                 smtp.starttls(context=ssl.create_default_context())
             smtp.login(self._user, self._password)

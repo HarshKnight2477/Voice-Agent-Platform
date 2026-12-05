@@ -27,6 +27,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 
 from voice_platform.knowledge.fetch import FetchError, check_url
+from voice_platform.shared.net_guard import public_transport
 from voice_platform.tools.base import SideEffect, ToolContext, ToolDefinition, ToolFailure
 
 MAX_RESPONSE_BYTES = 64 * 1024
@@ -166,7 +167,7 @@ def _tool(
         }
         try:
             async with httpx.AsyncClient(
-                timeout=5, follow_redirects=False, transport=transport
+                timeout=5, follow_redirects=False, transport=transport or public_transport()
             ) as client:
                 r = await client.post(url, content=body, headers=headers)
         except httpx.HTTPError as exc:

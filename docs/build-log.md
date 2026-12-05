@@ -538,3 +538,39 @@ Checks: ruff, mypy --strict, 293 unit tests.
   component tests, new browser test `account-emails.spec.ts`.
 - Not yet: S3 storage for recordings and uploads (recordings off when hosted), a Team page
   to send invitations from the dashboard (the API exists).
+
+## Phase 8.2 — Security and tenant isolation
+- **Automatic sweep of every endpoint** (`tests/integration/test_security_sweep.py`). The
+  88 routes are read from the app itself, so a new endpoint is covered or fails the test
+  until it is classified as public, open to any member, or needing a permission.
+  - Signed out: every non-public route answers 401.
+  - Without the CSRF header: every state-changing route answers 403.
+  - Roles: for each of the five non-owner roles, every permission-checked route refuses
+    exactly when the role lacks the permission (checked against the role table).
+  - One business against another: a business with one of every record (agent, version,
+    tests, test run, call, knowledge, carrier, number, integration, invitation, booking,
+    session, member). A second business calls every route with those ids and valid bodies:
+    nothing succeeds, no list or filter shows any of the ids, and the first business's
+    records are all still there, unchanged.
+  - Database: every table with business data has row-level security switched on and
+    forced. The two job queues are the documented exception (ids only, read by the
+    background runners, no endpoint).
+- **Fixed: address switching (DNS rebinding).** Web pages, a business's own API, MCP
+  servers and mail servers were checked to be public, then resolved again to connect, so
+  a name could answer "public" for the check and "internal" for the connection. Now the
+  name is resolved once at connect time, every address must be public, and the
+  connection goes to that exact address (`shared/net_guard.py`). Also refused now:
+  carrier-grade NAT and other non-internet ranges.
+- **Fixed: no cap on outgoing calls.** A taken-over account could start unlimited calls on
+  the business's trunk. Now `OUTBOUND_CALLS_PER_HOUR` (default 60) per business; live
+  calls are never cut off.
+- Checked and fine: argon2 password hashes; login limited per IP and per email; session
+  cookie httpOnly, Secure when hosted, SameSite=Lax; carrier and integration secrets
+  encrypted; file storage refuses path tricks; errors never show internals; security
+  headers on the dashboard and the API; call metadata carries ids only and forged ids find
+  nothing; knowledge text that tries to instruct the agent is flagged and never used.
+- Scans: `pip-audit` and `pnpm audit` clean; ruff security rules find only type-narrowing
+  asserts.
+- Tests: backend 448 passed (20 new).
+- Next, not done: container image scanning in CI, and an outside penetration test before
+  real customers.
