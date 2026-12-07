@@ -31,6 +31,7 @@ from voice_platform.api import (
 )
 from voice_platform.api.dependencies import CSRF_HEADER, SESSION_COOKIE
 from voice_platform.api.errors import install_error_handlers
+from voice_platform.calls.cleanup import run_cleanup
 from voice_platform.identity.email import build_email_sender
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
 from voice_platform.infrastructure.health import LiveDependencyChecker
@@ -130,12 +131,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if settings.agent_tests_worker_in_api
             else None
         )
+        cleanup = asyncio.create_task(
+            run_cleanup(app.state.sessionmaker, app.state.telephony, stop)
+        )
         log.info("app.started", env=settings.app_env.value, version=__version__)
         try:
             yield
         finally:
             stop.set()
-            for task in (worker, tests_worker):
+            for task in (worker, tests_worker, cleanup):
                 if task is not None:
                     await task
             await redis.aclose()

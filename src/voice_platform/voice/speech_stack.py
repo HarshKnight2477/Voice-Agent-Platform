@@ -40,17 +40,6 @@ def build_tts(settings: Settings, config: AgentConfig) -> Any:
     )
 
 
-def build_fallback_tts(settings: Settings) -> Any:
-    """For the few words said when a call can't be connected to an agent."""
-    return openai.TTS(
-        model="kokoro",
-        voice=settings.local_tts_voice,
-        base_url=settings.local_tts_url,
-        api_key="not-needed",
-        response_format="pcm",
-    )
-
-
 def stt_identity(settings: Settings) -> tuple[str, str]:
     """(provider, model) of the speech-to-text in use, as named in the price book."""
     return ("speaches", settings.local_stt_model)

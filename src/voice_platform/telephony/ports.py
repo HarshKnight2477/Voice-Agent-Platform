@@ -90,6 +90,10 @@ class TelephonyProvider(Protocol):
         """Raise if the media server can't be reached with the configured credentials."""
         ...
 
+    async def active_rooms(self) -> set[str]:
+        """Names of the rooms that exist right now (a call in progress always has one)."""
+        ...
+
     async def provision_inbound_number(
         self, spec: InboundNumberSpec, existing: InboundRouting | None = None
     ) -> InboundRouting:

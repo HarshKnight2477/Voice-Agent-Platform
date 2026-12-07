@@ -129,7 +129,11 @@ class OllamaLLMProvider:
             )
             raise LLMRequestError(f"status {resp.status_code}")
         latency_ms = (time.perf_counter() - started) * 1000
-        return self._parse(resp.json(), latency_ms)
+        try:
+            return self._parse(resp.json(), latency_ms)
+        except (ValueError, TypeError, AttributeError) as exc:  # cut-off or non-JSON answer
+            log.warning("llm.unreadable_answer", provider=self.name, error=type(exc).__name__)
+            raise LLMUnavailableError("unreadable answer") from exc
 
     @staticmethod
     def _parse(data: dict[str, Any], latency_ms: float) -> LLMResponse:

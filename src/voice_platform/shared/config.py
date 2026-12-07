@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Password assigned to the app role by `db-setup` (must match DATABASE_URL).
     app_db_password: SecretStr | None = None
     redis_url: RedisDsn
+    # Give up on a database that doesn't answer, so a caller is never left waiting on it.
+    database_connect_timeout_seconds: float = Field(default=3.0, gt=0, le=60)
+    database_command_timeout_seconds: float = Field(default=10.0, gt=0, le=300)
 
     app_secret_key: SecretStr
     # Encrypts stored secrets (carrier passwords, integration tokens). Comma-separated Fernet
@@ -64,6 +67,9 @@ class Settings(BaseSettings):
     # Live calls can't wait long: fail fast and let the runtime fall back or escalate.
     llm_timeout_seconds: float = Field(default=8.0, gt=0, le=120)
     llm_max_retries: int = Field(default=1, ge=0, le=5)
+    # The longest a caller waits for the model on one step of a reply, over all retries and
+    # fallback models. After that the agent apologises and offers a person.
+    llm_reply_budget_seconds: float = Field(default=15.0, gt=0, le=300)
     # Re-run a request the model declined for safety reasons on a fallback model (server-side).
     llm_refusal_fallback: bool = True
 

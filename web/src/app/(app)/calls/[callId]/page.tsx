@@ -30,6 +30,12 @@ const END_REASON: Record<string, string> = {
   transferred_to_human: "Handed to a person",
   silence_timeout: "Nobody spoke, so the call ended",
   call_time_limit: "The call reached its time limit",
+  model_unavailable: "The AI model wasn't available, so the agent apologised and ended the call",
+  speech_unavailable: "Speech wasn't working, so the agent apologised and ended the call",
+  connection_lost: "The connection was lost",
+  never_connected: "The call never connected",
+  setup_failed: "The agent couldn't be started",
+  agent_error: "Something went wrong on our side",
 };
 
 type Item =
@@ -76,6 +82,12 @@ function describe(type: string, d: Record<string, unknown>): string | null {
       return "The caller went quiet, so the agent checked they were still there";
     case "silence_timeout":
       return "Nobody spoke, so the call ended";
+    case "speech_error":
+      return d.service === "tts" ? "The agent's voice failed for a moment" : "The caller's words couldn't be transcribed";
+    case "speech_unavailable":
+      return d.service === "tts" ? "The agent's voice stopped working" : "Transcription stopped working";
+    case "model_unavailable":
+      return "The AI model stayed unavailable, so the agent said goodbye";
     case "turn_timing":
       return d.speaker === "caller"
         ? `Speech to text ${ms(d.stt_ms)}${d.end_of_turn_ms != null ? `, end of turn detected after ${ms(d.end_of_turn_ms)}` : ""}`

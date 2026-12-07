@@ -58,7 +58,14 @@ FALLBACK_TIER: dict[ModelTier, ModelTier | None] = {
 }
 
 SAY_TROUBLE = "Sorry, I'm having a little trouble on my end."
-SAY_OFFER_PERSON = "I can connect you with someone who can help, or take a message."
+# Only what can be kept without the model: a transfer if there is a number, never a message.
+SAY_OFFER_PERSON = "I can connect you with someone who can help."
+SAY_TRY_AGAIN = "Could you say that again?"
+SAY_GOODBYE_TROUBLE = (
+    "I'm sorry, our system is having trouble right now. "
+    "Please call back in a little while. Goodbye."
+)
+MAX_TURNS_WITHOUT_MODEL = 3  # in a row; after that, say so and end the call
 SAY_CANT_HELP = "I'm sorry, I can't help with that. Is there anything else I can do for you?"
 SAY_REPROMPT = "Are you still there?"
 SAY_GOODBYE_SILENCE = "I haven't heard anything, so I'll let you go. Thanks for calling. Goodbye."
@@ -108,6 +115,8 @@ class TurnResult:
     handoff: Handoff | None = None
     metrics: TurnMetrics = field(default_factory=TurnMetrics)
     events: list[dict[str, Any]] = field(default_factory=list)
+    end_reason: str = "agent_ended_call"  # with END_CALL: why, as shown in the call list
+    failed: bool = False  # with END_CALL: the call ended because something broke
 
 
 @dataclass(frozen=True)
@@ -154,6 +163,7 @@ class CallSession:
         services: dict[str, Any] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         required_slots: list[str] | None = None,
+        reply_budget_seconds: float | None = None,
     ) -> None:
         self.identity = identity
         self.config = config
@@ -181,6 +191,8 @@ class CallSession:
                 else None
             ),
         )
+        self._reply_budget = reply_budget_seconds  # None: the provider's own limits only
+        self._turns_without_model = 0
         self._silences = 0
         self._started_at: datetime | None = None
         # Tokens per model tier over the whole call, for costing when it ends.
@@ -241,6 +253,7 @@ class CallSession:
             say=SAY_GOODBYE_TIME,
             action=TurnAction.END_CALL,
             events=[{"type": "call_time_limit"}],
+            end_reason="call_time_limit",
         )
 
     async def handle_silence(self) -> TurnResult:
@@ -252,6 +265,7 @@ class CallSession:
                 say=SAY_GOODBYE_SILENCE,
                 action=TurnAction.END_CALL,
                 events=[{"type": "silence_timeout"}],
+                end_reason="silence_timeout",
             )
         return TurnResult(say=SAY_REPROMPT, events=[{"type": "silence_reprompt"}])
 
@@ -272,6 +286,7 @@ class CallSession:
                 say=SAY_GOODBYE_TIME,
                 action=TurnAction.END_CALL,
                 events=[*events, {"type": "call_time_limit"}],
+                end_reason="call_time_limit",
             )
         if not text:
             return TurnResult(say=SAY_DIDNT_CATCH, events=events)
@@ -282,7 +297,15 @@ class CallSession:
         self._workflows.on_caller(self.state, text)
 
         self._knowledge = await self._look_up(text, events)
-        reply = await self._reason(metrics, events)
+        said_so_far = len(self.history)
+        try:
+            reply = await self._reason(metrics, events)
+        except Exception as exc:  # a bug must not leave the caller in silence
+            log.exception("session.turn_failed", call_id=self.identity.call_id)
+            events.append({"type": "turn_failed", "error": type(exc).__name__})
+            # Drop the unfinished step: a tool request without its result is not valid history.
+            del self.history[said_so_far:]
+            reply = None
         result = self._finish_turn(reply, metrics, events)
         metrics.total_ms = (time.perf_counter() - started) * 1000
         return result
@@ -350,17 +373,23 @@ class CallSession:
     ) -> LLMResponse | None:
         """One LLM call, falling back to a lighter tier if the provider is unavailable."""
         tier: ModelTier | None = request.tier
+        deadline = None if self._reply_budget is None else time.monotonic() + self._reply_budget
         while tier is not None:
             attempt = replace(request, tier=tier)
             try:
-                response = await self._llm.complete(attempt)
+                limit = None
+                if deadline is not None:
+                    limit = max(deadline - time.monotonic(), 0.0)
+                    if FALLBACK_TIER[tier] is not None:
+                        limit *= 0.6  # leave time for the next model
+                response = await asyncio.wait_for(self._llm.complete(attempt), limit)
             except LLMRequestError as exc:
                 log.error(
                     "session.llm_request_error", error=str(exc), call_id=self.identity.call_id
                 )
                 events.append({"type": "llm_error", "kind": "request"})
                 return None
-            except LLMError as exc:
+            except (LLMError, TimeoutError) as exc:
                 log.warning("session.llm_unavailable", tier=tier, error=str(exc))
                 events.append({"type": "llm_error", "kind": "unavailable", "tier": tier})
                 tier = FALLBACK_TIER[tier]
@@ -431,7 +460,20 @@ class CallSession:
         triggers = set(self.config.escalation.triggers)
         if reply is None:
             self.state.consecutive_failures += 1
-            say = f"{SAY_TROUBLE} {SAY_OFFER_PERSON}"
+            self._turns_without_model += 1
+            if self._turns_without_model >= MAX_TURNS_WITHOUT_MODEL:
+                # Nobody to transfer to, or that failed too. Don't keep the caller going round.
+                self.ended = True
+                return TurnResult(
+                    say=SAY_GOODBYE_TROUBLE,
+                    action=TurnAction.END_CALL,
+                    metrics=metrics,
+                    events=[*events, {"type": "model_unavailable"}],
+                    end_reason="model_unavailable",
+                    failed=True,
+                )
+            person = self.config.escalation.enabled and self.config.escalation.transfer_number
+            say = f"{SAY_TROUBLE} {SAY_OFFER_PERSON if person else SAY_TRY_AGAIN}"
             self.history.append(Message(role="assistant", text=say))
             if (
                 EscalationTrigger.REPEATED_FAILURE in triggers
@@ -439,6 +481,7 @@ class CallSession:
             ):
                 self._request_escalation("repeated_failure")
         else:
+            self._turns_without_model = 0
             say = to_speech(reply) or SAY_DIDNT_CATCH
             question = self._workflows.question_due(self.state)
             if question and _PROMISE.search(say):

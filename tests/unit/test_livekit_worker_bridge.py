@@ -21,7 +21,7 @@ class FakeRecorder:
     def __init__(self) -> None:
         self.turns: list[tuple[str | None, str, int]] = []
 
-    async def record_turn(
+    def record_turn(
         self, caller_text: str | None, result: Any, *, turns: int, intent: str | None
     ) -> None:
         self.turns.append((caller_text, result.say, turns))

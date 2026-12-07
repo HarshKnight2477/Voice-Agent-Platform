@@ -574,3 +574,56 @@ Checks: ruff, mypy --strict, 293 unit tests.
 - Tests: backend 448 passed (20 new).
 - Next, not done: container image scanning in CI, and an outside penetration test before
   real customers.
+
+## Phase 8.3 — Failure testing
+What happens to a live call, and to the dashboard, when something behind it breaks. Checked
+with automated tests and with real calls on this PC while each service was switched off
+(`scripts/outage_drill.py`).
+
+| Switched off | What the caller gets now | Recorded as |
+|---|---|---|
+| AI model, refusing | "I'm having a little trouble", then a transfer if the agent has a number; without one, goodbye on the third failed turn | failed / model unavailable |
+| AI model, hanging | "One moment, please" after 5 s, an answer or apology within about 15 s | same |
+| Speech-to-text | "I didn't catch that", then a transfer or goodbye | failed / speech unavailable |
+| Text-to-speech | A recorded "one moment", one more try, then a transfer or a recorded goodbye | failed / speech unavailable |
+| Database, mid-call | Nothing: the call goes on, and the whole transcript is saved when it returns | completed |
+| Database, at the start | A recorded apology after about 8 s instead of silence | failed / never connected |
+| Agent worker killed | The line goes silent (see below) | failed / connection lost |
+| Redis | Calls are unaffected unless the media server uses the same Redis (see below) | |
+
+- **Fixed: calls lost in silence.** A database error at the start, a broken text-to-speech
+  service or a bug in a turn left the caller with nothing. Fallback sentences are now audio
+  files shipped with the platform (`voice/clips.py`, English only), so they play whatever
+  else is down.
+- **Fixed: the transcript depended on the database answering.** Each turn was saved before
+  the reply was spoken, so a stuck database delayed the reply and a missing one lost the
+  turn. Writes are now queued, retried in order, and never counted twice
+  (`calls/recorder.py`). Messages for the business are still saved at once, because the
+  caller is told they were taken.
+- **Fixed: calls stuck on "still going".** If the worker died, nothing closed the call. A
+  job in the API now checks open calls every minute against the media server's rooms and
+  closes those that are gone (`calls/cleanup.py`, new ids-only table `open_calls`).
+- **Fixed: wrong endings.** Calls cut off by an outage were listed as "the caller hung up".
+  The real reason is saved and shown in plain words. Silence and time-limit endings now
+  show their own reason too.
+- **Fixed: one broken integration blocked every call** of that business (for example
+  credentials saved under an old key). It is skipped and logged.
+- **Fixed: a false offer.** With the model down, the agent offered to take a message, which
+  it could not do. It now offers only a transfer, and only if there is a number.
+- **Fixed: the dashboard without Redis.** Every request waited 2 s for it (sign-in 6 s) and
+  rate limits were off. Now one request waits, the rest don't, and each API process keeps
+  counting limits itself. Without the database the API answers 503 "try again" quickly.
+- New settings: `DATABASE_CONNECT_TIMEOUT_SECONDS`, `DATABASE_COMMAND_TIMEOUT_SECONDS`,
+  `LLM_REPLY_BUDGET_SECONDS`.
+- Tests: backend 474 passed (26 new), web 7 passed.
+- Limits that remain:
+  - If the worker process is killed, its live calls go silent until the caller hangs up. A
+    normal deploy doesn't do this: it waits for calls to finish.
+  - A self-hosted LiveKit needs its own Redis: in the drill on this PC, stopping it dropped
+    the live call. LiveKit Cloud has no such dependency on our Redis.
+  - There is one speech provider and no backup one; a second provider would let calls carry
+    on instead of ending politely.
+  - The handover when speech fails was attempted over real SIP, but the local test carrier
+    refuses transfers, so a completed handover still needs a check with a real carrier.
+  - An incoming call during a full database outage is answered with the apology but leaves
+    no call record, only a log line.

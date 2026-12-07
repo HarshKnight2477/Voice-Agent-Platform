@@ -14,6 +14,8 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import asyncpg  # type: ignore[import-untyped]
+from sqlalchemy import exc as sa_exc
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -36,6 +38,36 @@ def create_engine(settings: Settings) -> AsyncEngine:
         max_overflow=10,
         pool_pre_ping=True,
         pool_timeout=5,
+        # Fail instead of hanging when the server is gone or stuck: a caller may be waiting.
+        connect_args={
+            "timeout": settings.database_connect_timeout_seconds,
+            "command_timeout": settings.database_command_timeout_seconds,
+        },
+    )
+
+
+def is_outage(exc: BaseException) -> bool:
+    """The database couldn't be reached or dropped the connection (worth retrying), as
+    opposed to a statement it refused (retrying would fail the same way)."""
+    if isinstance(exc, sa_exc.DBAPIError):
+        if exc.connection_invalidated or isinstance(
+            exc, (sa_exc.OperationalError, sa_exc.InterfaceError)
+        ):
+            return True
+        original = getattr(exc.orig, "__cause__", None)
+        return original is not None and is_outage(original)
+    if isinstance(exc, (FileNotFoundError, PermissionError, FileExistsError)):
+        return False  # a file problem, not a connection
+    return isinstance(
+        exc,
+        (
+            OSError,  # refused, reset, unreachable; includes TimeoutError
+            sa_exc.TimeoutError,  # no free connection in time
+            asyncpg.PostgresConnectionError,
+            asyncpg.InterfaceError,  # "connection is closed"
+            asyncpg.OperatorInterventionError,  # shutting down, starting up
+            asyncpg.InsufficientResourcesError,  # too many connections, disk full
+        ),
     )
 
 

@@ -11,7 +11,7 @@ One Python image (`Dockerfile`) runs every platform process; the command picks t
 
 | Role | Command | Notes |
 |---|---|---|
-| API | default (`uvicorn ... --proxy-headers`) | Port 8000, private. `/health/live`, `/health/ready`. Runs the knowledge and agent-test queues unless `KNOWLEDGE_WORKER_IN_API` / `AGENT_TESTS_WORKER_IN_API` are false. |
+| API | default (`uvicorn ... --proxy-headers`) | Port 8000, private. `/health/live`, `/health/ready`. Closes calls whose worker died (every minute). Runs the knowledge and agent-test queues unless `KNOWLEDGE_WORKER_IN_API` / `AGENT_TESTS_WORKER_IN_API` are false. |
 | Agent worker | `python -m voice_platform.voice.livekit_worker start` | Registers with LiveKit; health on port 8081. On SIGTERM it takes no new calls and waits up to `WORKER_DRAIN_TIMEOUT_SECONDS` for live ones. |
 | Migrations | `python -m voice_platform.cli db-setup` | Brings the schema up to date and sets the app role's password, then exits. Safe to run on every deploy. |
 

@@ -95,6 +95,19 @@ class Call(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class OpenCall(Base):
+    """Calls that may still be going. Ids only, so the cleanup job (calls/cleanup.py) can read
+    it across organizations; it looks at each call inside the call's own organization."""
+
+    __tablename__ = "open_calls"
+
+    call_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=func.now()
+    )
+
+
 class CallMessage(Base):
     """The transcript: one row per spoken turn."""
 

@@ -27,9 +27,23 @@ from voice_platform.integrations.native_calendar import CalendarSettings, Native
 from voice_platform.integrations.ports import SchedulingProvider
 from voice_platform.shared.config import Settings
 from voice_platform.shared.crypto import SecretBox
+from voice_platform.shared.logging import get_logger
 from voice_platform.tools.base import ToolDefinition
 
+log = get_logger(__name__)
+
 NATIVE_CALENDAR = "native_calendar"
+
+
+def _skip(row: Integration, exc: Exception) -> None:
+    """A connected system that can't be used (unreadable credentials, settings from an older
+    version) is left out; the call goes on with everything else."""
+    log.error(
+        "integration.skipped",
+        integration_id=str(row.id),
+        provider=row.provider,
+        error=type(exc).__name__,
+    )
 
 
 def custom_tools(
@@ -41,11 +55,16 @@ def custom_tools(
     for row in integrations:
         if row.provider != "custom_api" or not row.credentials_encrypted:
             continue
-        settings = CustomApiSettings.model_validate(row.settings)
-        secrets = CustomApiSecrets.model_validate(
-            json.loads(box.decrypt(row.credentials_encrypted))
-        )
-        for tool in build_tools(organization_id, settings, secrets, taken):
+        try:
+            settings = CustomApiSettings.model_validate(row.settings)
+            secrets = CustomApiSecrets.model_validate(
+                json.loads(box.decrypt(row.credentials_encrypted))
+            )
+            built = build_tools(organization_id, settings, secrets, taken)
+        except Exception as exc:
+            _skip(row, exc)
+            continue
+        for tool in built:
             taken.add(tool.name)
             tools.append(tool)
     return tools
@@ -80,7 +99,11 @@ async def scheduling_for(
     calendar = NativeCalendar(
         sm, organization_id, config, CalendarSettings.from_dict(native.settings if native else None)
     )
-    client = google_client_for(sm, organization_id, found, app=app, box=box)
+    try:
+        client = google_client_for(sm, organization_id, found, app=app, box=box)
+    except Exception as exc:
+        _skip(next(i for i in found if i.provider == "google_calendar"), exc)
+        client = None  # bookings still work, in the platform's own calendar
     if client is None:
         return calendar
     return GoogleCalendarScheduling(calendar, client, sm, organization_id, config.business.name)
@@ -145,20 +168,24 @@ async def mcp_tools_for(
     """Approved tools from the business's MCP servers. A server that is down or slow is
     skipped (logged); the call goes on with everything else."""
     from voice_platform.integrations import mcp_tools
-    from voice_platform.shared.logging import get_logger
 
-    log = get_logger(__name__)
     make = connector_factory or mcp_tools.SdkConnector
     tools: list[ToolDefinition] = []
     taken = set(reserved)
     for row in integrations:
         if row.provider != "mcp_server":
             continue
-        settings = mcp_tools.McpServerSettings.model_validate(row.settings)
-        secrets = mcp_tools.McpServerSecrets.model_validate(
-            json.loads(box.decrypt(row.credentials_encrypted)) if row.credentials_encrypted else {}
-        )
-        connector = make(settings.url, secrets.bearer_token)
+        try:
+            settings = mcp_tools.McpServerSettings.model_validate(row.settings)
+            secrets = mcp_tools.McpServerSecrets.model_validate(
+                json.loads(box.decrypt(row.credentials_encrypted))
+                if row.credentials_encrypted
+                else {}
+            )
+            connector = make(settings.url, secrets.bearer_token)
+        except Exception as exc:
+            _skip(row, exc)
+            continue
         try:
             listed = await connector.list_tools()
         except Exception as exc:

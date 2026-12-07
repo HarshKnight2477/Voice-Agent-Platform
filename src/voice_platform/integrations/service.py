@@ -22,6 +22,9 @@ from voice_platform.integrations.messaging import (
 from voice_platform.integrations.models import Integration
 from voice_platform.integrations.ports import IntegrationError, MessagingProvider
 from voice_platform.shared.crypto import SecretBox
+from voice_platform.shared.logging import get_logger
+
+log = get_logger(__name__)
 
 
 class IntegrationSetupError(Exception):
@@ -174,7 +177,16 @@ def messaging_for(
         info = PROVIDERS.get(row.provider)
         if info is None:
             continue
-        adapter = messaging_adapter(box, row)
+        try:
+            adapter = messaging_adapter(box, row)
+        except Exception as exc:  # unreadable credentials: calls go on without this channel
+            log.error(
+                "integration.skipped",
+                integration_id=str(row.id),
+                provider=row.provider,
+                error=type(exc).__name__,
+            )
+            continue
         if adapter is None:
             continue
         for capability in info.capabilities:

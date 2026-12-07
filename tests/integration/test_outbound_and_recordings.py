@@ -263,8 +263,9 @@ async def test_recording_status_listen_and_download(
     org_id = uuid.UUID((await h.client.get("/api/v1/organizations/current")).json()["id"])
     recorder = CallRecorder(app_sessions, org_id, uuid.UUID(call["call_id"]))
     key = f"{org_id.hex}/{uuid.UUID(call['call_id']).hex}.ogg"
-    await recorder.recording_started("EG_test", key)
-    await recorder.recording_stopped()
+    recorder.recording_started("EG_test", key)
+    recorder.recording_stopped()
+    assert await recorder.close()
 
     r = (await h.client.get(f"/api/v1/calls/{call['call_id']}/recording")).json()
     assert r["status"] == "processing" and r["audio_url"] is None

@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from voice_platform.infrastructure.database import is_outage
 from voice_platform.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -84,5 +85,14 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
+        if is_outage(exc):
+            log.error("request.database_unavailable", error=type(exc).__name__)
+            return _problem(
+                request,
+                503,
+                "temporarily_unavailable",
+                "The service is briefly unavailable. Please try again in a moment.",
+                headers={"retry-after": "5"},
+            )
         log.exception("request.unhandled_error", error=type(exc).__name__)
         return _problem(request, 500, "internal_error", "Something went wrong on our side.")

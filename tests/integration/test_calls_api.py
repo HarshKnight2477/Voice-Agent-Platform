@@ -92,13 +92,13 @@ async def test_worker_side_recording_shows_up_in_the_inspector(
     assert loaded.config.business.name == "Test Diner"
 
     rec = CallRecorder(app_sessions, loaded.organization_id, loaded.call_id)
-    await rec.mark_started()
+    rec.mark_started()
     turn = TurnResult(
         say="We open at eleven.",
         metrics=TurnMetrics(total_ms=850, usage=Usage(120, 15)),
         events=[{"type": "llm_response", "latency_ms": 600}],
     )
-    await rec.record_turn("When do you open?", turn, turns=1, intent="hours")
+    rec.record_turn("When do you open?", turn, turns=1, intent="hours")
     await rec.record(
         ToolExecutionRecord(
             organization_id=str(loaded.organization_id),
@@ -125,7 +125,8 @@ async def test_worker_side_recording_shows_up_in_the_inspector(
         },
     )
     assert ref
-    await rec.end(status="completed", end_reason="caller_hung_up", outcome="answered")
+    rec.end(status="completed", end_reason="caller_hung_up", outcome="answered")
+    assert await rec.close()
 
     detail = (await h.client.get(f"/api/v1/calls/{loaded.call_id}")).json()
     assert detail["status"] == "completed" and detail["turns"] == 1 and detail["intent"] == "hours"
@@ -204,8 +205,9 @@ async def test_call_history_filters(
     meta = json.loads(_verifier().verify(body["token"]).room_config.agents[0].metadata)
     loaded = await load_call(app_sessions, meta)
     rec = CallRecorder(app_sessions, loaded.organization_id, loaded.call_id)
-    await rec.mark_started()
-    await rec.end(status="completed", end_reason="caller_hung_up", outcome="task_completed")
+    rec.mark_started()
+    rec.end(status="completed", end_reason="caller_hung_up", outcome="task_completed")
+    assert await rec.close()
 
     async def ids_for(**query: str) -> list[str]:
         r = await h.client.get("/api/v1/calls", params=query)
@@ -234,7 +236,7 @@ async def _call_with_cost(h: Harness, sm: async_sessionmaker[AsyncSession]) -> t
     meta = json.loads(_verifier().verify(body["token"]).room_config.agents[0].metadata)
     loaded = await load_call(sm, meta)
     rec = CallRecorder(sm, loaded.organization_id, loaded.call_id)
-    await rec.mark_started()
+    rec.mark_started()
     book = PriceBook.from_dict(
         {
             "version": "t1",
@@ -256,14 +258,15 @@ async def _call_with_cost(h: Harness, sm: async_sessionmaker[AsyncSession]) -> t
         datetime.now(UTC),
     )
     for _ in range(2):  # saving twice keeps one row per kind, provider and model
-        await rec.save_cost(
+        rec.save_cost(
             cost,
             agent_id=loaded.agent_id,
             agent_version_id=loaded.agent_version_id,
             avg_response_ms=850.0,
             slowest_response_ms=1400.0,
         )
-    await rec.end(status="completed", end_reason="caller_hung_up", outcome="answered")
+    rec.end(status="completed", end_reason="caller_hung_up", outcome="answered")
+    assert await rec.close()
     return body["call_id"], agent_id
 
 

@@ -105,6 +105,11 @@ class LiveKitProvider:
         async with api.LiveKitAPI(http_url(self._url), self._key, self._secret) as lk:
             await lk.room.list_rooms(api.ListRoomsRequest())
 
+    async def active_rooms(self) -> set[str]:
+        async with self._api() as lk:
+            found = await lk.room.list_rooms(api.ListRoomsRequest())
+        return {room.name for room in found.rooms}
+
     # ------------------------------------------------------------------ phone numbers
 
     def _api(self) -> api.LiveKitAPI:

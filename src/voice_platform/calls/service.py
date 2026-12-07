@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.agents.config_schema import AgentConfig
 from voice_platform.agents.models import Agent, AgentVersion
-from voice_platform.calls.models import Call
+from voice_platform.calls.models import Call, OpenCall
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.telephony.models import PhoneNumber
 
@@ -69,6 +69,7 @@ async def create_test_call(
         created_by_user_id=user_id,
     )
     s.add(call)
+    s.add(OpenCall(call_id=call_id, organization_id=call.organization_id))
     await s.flush()
     return call, version
 
@@ -196,6 +197,7 @@ async def create_inbound_call(
             phone_number_id=number.id,
         )
         s.add(call)
+        s.add(OpenCall(call_id=call_id, organization_id=call.organization_id))
         await s.flush()
         return _loaded(call, version, agent)
 
@@ -277,5 +279,6 @@ async def create_outbound_call(
         created_by_user_id=user_id,
     )
     s.add(call)
+    s.add(OpenCall(call_id=call_id, organization_id=call.organization_id))
     await s.flush()
     return call
