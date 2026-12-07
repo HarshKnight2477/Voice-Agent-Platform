@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # Agent worker: processes kept ready for the next call, and how long a stopping worker
     # waits for calls in progress to finish (never cut a call short on a deploy).
     worker_idle_processes: int = Field(default=1, ge=0, le=32)
+    # Calls one worker takes at once (0 = 4 per processor core). It also takes no new calls
+    # while its processor is over 70% busy.
+    worker_max_calls: int = Field(default=0, ge=0, le=1000)
     worker_drain_timeout_seconds: int = Field(default=3600, ge=0, le=4 * 3600)
     # Recordings: the egress service writes to recordings_egress_path (inside its container);
     # the API reads the same files from recordings_dir (on this machine).
@@ -157,6 +160,12 @@ class Settings(BaseSettings):
     # Outgoing calls a business can start per hour: caps the damage (toll fraud) if an
     # account is taken over. Live calls are never cut off; only new ones are refused.
     outbound_calls_per_hour: int = Field(default=60, ge=1, le=10_000)
+    # What one business may use. A business can have its own limits (cli set-limits). When the
+    # month is used up, new outgoing and test calls are refused; incoming calls are still
+    # answered, and no call is ever cut off. 0 minutes or budget = no limit.
+    calls_at_once_per_business: int = Field(default=10, ge=1, le=10_000)
+    monthly_minutes_per_business: int = Field(default=1000, ge=0)
+    monthly_budget_usd_per_business: float = Field(default=50.0, ge=0)
     session_ttl_hours: int = Field(default=24 * 14, ge=1, le=24 * 90)
     # Secure cookies need HTTPS. Defaults on; .env sets it false only for local http.
     cookie_secure: bool = True

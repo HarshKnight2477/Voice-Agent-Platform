@@ -23,7 +23,7 @@ log = get_logger(__name__)
 @dataclass(frozen=True)
 class AccountEmail:
     to: str
-    kind: str  # "verify_email" | "reset_password" | "invitation"
+    kind: str  # "verify_email" | "reset_password" | "invitation" | "usage_80" | "usage_100"
     link: str
 
 
@@ -46,6 +46,8 @@ _SUBJECTS = {
     "verify_email": "Confirm your email address",
     "reset_password": "Reset your password",
     "invitation": "You've been invited to join a business",
+    "usage_80": "You've used 80% of this month's call allowance",
+    "usage_100": "This month's call allowance is used up",
 }
 _BODIES = {
     "verify_email": "Confirm your email address by opening this link:",
@@ -54,6 +56,15 @@ _BODIES = {
         "one. If not, you can ignore this email."
     ),
     "invitation": "You've been invited to help manage voice agents. Open this link to join:",
+    "usage_80": (
+        "Your voice agents have used 80% of this month's allowance. When it is used up, "
+        "outgoing calls and test calls stop until next month. Incoming calls are still "
+        "answered. See your usage:"
+    ),
+    "usage_100": (
+        "Your voice agents have used all of this month's allowance. Outgoing calls and test "
+        "calls have stopped until next month. Incoming calls are still answered. See your usage:"
+    ),
 }
 
 
@@ -76,7 +87,9 @@ class SmtpEmailSender:
         mail["From"], mail["To"] = self._from, email.to
         mail["Subject"] = _SUBJECTS.get(email.kind, "A message about your account")
         intro = _BODIES.get(email.kind, "Open this link:")
-        mail.set_content(f"{intro}\n\n{email.link}\n\nThis link works once and expires soon.\n")
+        one_time = not email.kind.startswith("usage_")
+        note = "\nThis link works once and expires soon.\n" if one_time else ""
+        mail.set_content(f"{intro}\n\n{email.link}\n{note}")
         return mail
 
     def _deliver(self, email: AccountEmail) -> None:

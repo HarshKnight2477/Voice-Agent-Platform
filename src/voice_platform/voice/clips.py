@@ -22,6 +22,7 @@ class Clip(StrEnum):
     TROUBLE_GOODBYE = "trouble_goodbye"
     TROUBLE_TRANSFER = "trouble_transfer"
     NOT_TAKING_CALLS = "not_taking_calls"
+    LINES_BUSY = "lines_busy"
 
 
 CLIP_TEXT = {
@@ -36,6 +37,9 @@ CLIP_TEXT = {
     ),
     Clip.NOT_TAKING_CALLS: (
         "Sorry, this number isn't taking calls right now. Please try again later."
+    ),
+    Clip.LINES_BUSY: (
+        "Sorry, all our lines are busy right now. Please call back in a few minutes. Goodbye."
     ),
 }
 

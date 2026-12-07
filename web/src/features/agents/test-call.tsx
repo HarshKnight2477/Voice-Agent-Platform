@@ -18,6 +18,9 @@ import { api, ApiError, unwrap } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
 
 type Line = { who: "agent" | "you"; text: string; id: string; final: boolean };
+/** Longer than a slow start; when every worker is full nobody ever joins. */
+const AGENT_JOINS_WITHIN_MS = 20_000;
+
 type Status = "idle" | "connecting" | "live" | "ended";
 
 function elapsed(seconds: number): string {
@@ -35,7 +38,15 @@ export function TestCall({ agentId, versionId }: { agentId: string; versionId?: 
   const audioHost = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLOListElement>(null);
 
-  useEffect(() => () => void room.current?.disconnect(), []);
+  const noAnswer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(
+    () => () => {
+      clearTimeout(noAnswer.current);
+      void room.current?.disconnect();
+    },
+    [],
+  );
   useEffect(() => {
     if (status !== "live") return;
     const t = setInterval(() => setSeconds((s) => s + 1), 1000);
@@ -87,12 +98,24 @@ export function TestCall({ agentId, versionId }: { agentId: string; versionId?: 
           return next;
         });
       });
-      r.on(lk.RoomEvent.Disconnected, () => setStatus("ended"));
+      r.on(lk.RoomEvent.Disconnected, () => {
+        clearTimeout(noAnswer.current);
+        setAgentSpeaking(false);
+        setStatus("ended");
+      });
+      r.on(lk.RoomEvent.ParticipantConnected, () => clearTimeout(noAnswer.current));
       await r.connect(call.server_url, call.token);
+      if (r.remoteParticipants.size === 0) {
+        noAnswer.current = setTimeout(() => {
+          setError("The agent didn't pick up. All lines may be busy: try again in a minute.");
+          void r.disconnect();
+        }, AGENT_JOINS_WITHIN_MS);
+      }
       await r.localParticipant.setMicrophoneEnabled(true);
       setMuted(false);
       setStatus("live");
     } catch (err) {
+      clearTimeout(noAnswer.current);
       await room.current?.disconnect();
       setStatus("idle");
       if (err instanceof ApiError) setError(err.problem.detail ?? err.problem.title);

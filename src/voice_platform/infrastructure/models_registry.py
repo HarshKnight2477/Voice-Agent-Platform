@@ -11,5 +11,6 @@ from voice_platform.integrations import models as _integrations  # noqa: F401
 from voice_platform.knowledge import models as _knowledge  # noqa: F401
 from voice_platform.telephony import models as _telephony  # noqa: F401
 from voice_platform.tenancy import models as _tenancy  # noqa: F401
+from voice_platform.usage import models as _usage  # noqa: F401
 
 metadata = Base.metadata

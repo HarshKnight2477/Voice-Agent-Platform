@@ -4016,6 +4016,27 @@
      }
     }
    }
+  },
+  "/api/v1/usage/current": {
+   "get": {
+    "tags": [
+     "usage"
+    ],
+    "summary": "Current Usage",
+    "operationId": "current_usage_api_v1_usage_current_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CurrentUsage"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
@@ -5617,6 +5638,79 @@
      "flagged"
     ],
     "title": "ChunkOut"
+   },
+   "CurrentUsage": {
+    "properties": {
+     "month_start": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Month Start"
+     },
+     "resets_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Resets At"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "Timezone"
+     },
+     "minutes_used": {
+      "type": "number",
+      "title": "Minutes Used"
+     },
+     "minutes_limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Minutes Limit",
+      "description": "None when there is no limit"
+     },
+     "allowance_used": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allowance Used",
+      "description": "Share of the month's allowance used (1 = all of it). None: no limit."
+     },
+     "allowance_used_up": {
+      "type": "boolean",
+      "title": "Allowance Used Up",
+      "description": "New outgoing calls, test calls and test runs are refused until resets_at. Incoming calls are still answered."
+     },
+     "calls_now": {
+      "type": "integer",
+      "title": "Calls Now"
+     },
+     "calls_at_once": {
+      "type": "integer",
+      "title": "Calls At Once",
+      "description": "Calls this business can have at the same time"
+     }
+    },
+    "type": "object",
+    "required": [
+     "month_start",
+     "resets_at",
+     "timezone",
+     "minutes_used",
+     "minutes_limit",
+     "allowance_used",
+     "allowance_used_up",
+     "calls_now",
+     "calls_at_once"
+    ],
+    "title": "CurrentUsage"
    },
    "DayHours": {
     "properties": {

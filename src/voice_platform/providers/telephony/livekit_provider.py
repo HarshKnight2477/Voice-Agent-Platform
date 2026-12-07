@@ -191,6 +191,14 @@ class LiveKitProvider:
 
     # ------------------------------------------------------------ transfers and outbound
 
+    async def hang_up(self, room: str) -> None:
+        try:
+            async with self._api() as lk:
+                await lk.room.delete_room(api.DeleteRoomRequest(room=room))
+        except api.TwirpError as exc:
+            if exc.code != "not_found":
+                raise TelephonyError(f"could not hang up: {exc.code}") from exc
+
     async def transfer_call(
         self, *, room: str, participant_identity: str, destination: str, ringing_seconds: int = 30
     ) -> None:

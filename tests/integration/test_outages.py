@@ -289,7 +289,12 @@ async def test_a_finished_call_is_only_taken_off_the_list(
     rec.mark_started()
     rec.end(status="completed", end_reason="caller_hung_up", outcome="answered")
     assert await rec.close()
-    assert await _open(owner_engine, call_id)
+    assert not await _open(owner_engine, call_id)  # its line is free at once
+    async with owner_engine.begin() as c:  # left behind some other way
+        await c.execute(
+            text("INSERT INTO open_calls (call_id, organization_id) VALUES (:c, :o)"),
+            {"c": call_id, "o": org},
+        )
     rooms: Any = Rooms()
     await close_lost_calls(app_sessions, rooms, now=datetime.now(UTC) + timedelta(hours=9))
     assert (await _detail(harness, call_id))["status"] == "completed"

@@ -627,3 +627,49 @@ with automated tests and with real calls on this PC while each service was switc
     refuses transfers, so a completed handover still needs a check with a real carrier.
   - An incoming call during a full database outage is answered with the apology but leaves
     no call record, only a log line.
+
+## Phase 8.4 — Many calls at once, and cost limits
+**Limits per business:** calls at once (default 10), minutes per month (1000) and spending per
+month ($50). What happens at each limit, and how to change one business's limits, is in
+`docs/deployment.md`, "How many calls". Home shows the month's use and warns from 80%.
+
+**Measured on this PC** (Linux worker in production mode, simulated callers who each ask three
+questions). "Reply" is from the end of the question to the agent's first sound.
+
+| Callers at once | Local speech and model: reply, median / 95% | Stand-ins for speech and model: reply median | Finished with stand-ins |
+|---|---|---|---|
+| 4 | 5.5 s | 2.3 s | all |
+| 8 | 5.6 / 22 s | 2.3 s | all |
+| 10 | | 2.3 s | all |
+| 12 | 9.9 / 18 s | 2.3 s | all |
+| 20 | | 2.9 s | all |
+| 40 | | | 31 of 40 |
+
+- One caller with local speech and model waits 4.2 to 4.6 s. The local text-to-speech slows
+  down first (first sound after 0.9 s alone, 9 to 10 s at its worst), so free speech on one
+  PC suits a few calls at a time.
+- The platform itself didn't slow replies up to 12 callers. The callers, worker, media server
+  and database shared this PC, so the limit at 20 to 40 is this PC's, not a server's.
+- Dashboard API, one process: about 110 requests a second. Median 0.09 s with 10 requests at
+  a time, 0.44 s with 50, no errors.
+
+**Fixed along the way**
+- **Callers left unanswered.** When 8 people rang an idle worker in the same moment, 2 were
+  never picked up: LiveKit overestimates the load of calls it has just accepted. The worker
+  now counts them exactly; 8 of 8 and 12 of 12 were answered.
+- **The line stayed open after the agent's goodbye.** The agent left, but the phone line was
+  never hung up, so callers sat in silence on a billed call. The worker now hangs up after
+  every ending except a transfer. Checked over real SIP for "lines busy" and the silence limit.
+- Each call used up to 20 database connections; now it keeps 1 and may use 5.
+- A browser test call nobody picks up now says so after 20 s instead of "listening".
+
+**Limits that remain**
+- Incoming calls are answered even after the month is used up, so their cost has no hard
+  stop, only the number of calls at once.
+- Spending counts only providers with a price in the price book. The local ones are free.
+- Tokens used by agent tests are not counted in the month.
+- A worker that is full doesn't play a message to phone callers: they hear ringing.
+- Not yet measured on a hosted server or with paid speech and model providers.
+- In the phone recheck the local model read part of an internal instruction aloud before a
+  transfer ("Approved, the caller is put through..."). To be fixed in 8.5, voice testing.
+- Tests: backend 491 passed (1 skipped), web 10 passed.

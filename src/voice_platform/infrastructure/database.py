@@ -31,11 +31,13 @@ def to_async_url(url: str) -> str:
     return url.replace("postgresql://", "postgresql+asyncpg://", 1)
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
+def create_engine(
+    settings: Settings, *, pool_size: int = 10, max_overflow: int = 10
+) -> AsyncEngine:
     return create_async_engine(
         to_async_url(str(settings.database_url)),
-        pool_size=10,
-        max_overflow=10,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
         pool_pre_ping=True,
         pool_timeout=5,
         # Fail instead of hanging when the server is gone or stuck: a caller may be waiting.

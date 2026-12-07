@@ -1196,6 +1196,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/usage/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current Usage */
+        get: operations["current_usage_api_v1_usage_current_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1813,6 +1830,45 @@ export interface components {
             token_count: number;
             /** Flagged */
             flagged: boolean;
+        };
+        /** CurrentUsage */
+        CurrentUsage: {
+            /**
+             * Month Start
+             * Format: date-time
+             */
+            month_start: string;
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
+            /** Timezone */
+            timezone: string;
+            /** Minutes Used */
+            minutes_used: number;
+            /**
+             * Minutes Limit
+             * @description None when there is no limit
+             */
+            minutes_limit: number | null;
+            /**
+             * Allowance Used
+             * @description Share of the month's allowance used (1 = all of it). None: no limit.
+             */
+            allowance_used: number | null;
+            /**
+             * Allowance Used Up
+             * @description New outgoing calls, test calls and test runs are refused until resets_at. Incoming calls are still answered.
+             */
+            allowance_used_up: boolean;
+            /** Calls Now */
+            calls_now: number;
+            /**
+             * Calls At Once
+             * @description Calls this business can have at the same time
+             */
+            calls_at_once: number;
         };
         /** DayHours */
         DayHours: {
@@ -5922,6 +5978,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolOut"][];
+                };
+            };
+        };
+    };
+    current_usage_api_v1_usage_current_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUsage"];
                 };
             };
         };

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import UTC, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.agents.config_schema import AgentConfig
@@ -16,6 +16,7 @@ from voice_platform.agents.models import Agent, AgentVersion
 from voice_platform.calls.models import Call, OpenCall
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.telephony.models import PhoneNumber
+from voice_platform.usage.limits import Limits, limits_for, line_free, month_usage
 
 
 class CallSetupError(Exception):
@@ -31,6 +32,34 @@ def room_name_for(call_id: uuid.UUID) -> str:
     return f"call-{call_id.hex}"
 
 
+async def check_allowance(s: AsyncSession, organization_id: uuid.UUID, defaults: Limits) -> None:
+    """Refuse something the business starts itself once the month is used up."""
+    usage = await month_usage(s, organization_id, defaults)
+    if usage.used_up:
+        raise CallSetupError(
+            "allowance_used_up",
+            "This month's allowance is used up. Outgoing calls, test calls and tests work again "
+            f"on {usage.next_month.day} {usage.next_month:%B}. Incoming calls are still answered.",
+            402,
+        )
+
+
+async def _open(s: AsyncSession, call: Call, defaults: Limits) -> None:
+    """Record a call the business starts, if it may start one now."""
+    await check_allowance(s, call.organization_id, defaults)
+    limits = await limits_for(s, call.organization_id, defaults)
+    if not await line_free(s, call.organization_id, limits):
+        raise CallSetupError(
+            "lines_busy",
+            f"All your lines are in use ({limits.calls_at_once} calls at the same time). "
+            "Try again when a call ends.",
+            409,
+        )
+    s.add(call)
+    s.add(OpenCall(call_id=call.id, organization_id=call.organization_id))
+    await s.flush()
+
+
 async def create_test_call(
     s: AsyncSession,
     *,
@@ -38,6 +67,7 @@ async def create_test_call(
     agent_id: uuid.UUID,
     version_id: uuid.UUID | None,
     user_id: uuid.UUID,
+    defaults: Limits,
 ) -> tuple[Call, AgentVersion]:
     agent = await s.scalar(select(Agent).where(Agent.id == agent_id, Agent.status == "active"))
     if agent is None:
@@ -68,9 +98,7 @@ async def create_test_call(
         room_name=room_name_for(call_id),
         created_by_user_id=user_id,
     )
-    s.add(call)
-    s.add(OpenCall(call_id=call_id, organization_id=call.organization_id))
-    await s.flush()
+    await _open(s, call, defaults)
     return call, version
 
 
@@ -96,7 +124,19 @@ class LoadedCall:
     outbound_trunk_id: str | None = None
 
 
-async def load_call(sm: async_sessionmaker[AsyncSession], metadata: dict[str, Any]) -> LoadedCall:
+def _turn_away(call: Call) -> None:
+    """No free line. Kept in the call history, so the business sees the calls it missed."""
+    call.status, call.end_reason = "failed", "all_lines_busy"
+    call.ended_at = datetime.now(UTC)
+
+
+def _lines_busy() -> CallSetupError:
+    return CallSetupError("lines_busy", "all of the business's lines are in use", 409)
+
+
+async def load_call(
+    sm: async_sessionmaker[AsyncSession], metadata: dict[str, Any], defaults: Limits
+) -> LoadedCall:
     """Worker side: resolve dispatch metadata to a call and its pinned agent version.
     Every id is re-checked against the database inside the organization's context, so a
     mismatched or forged combination finds nothing."""
@@ -120,9 +160,21 @@ async def load_call(sm: async_sessionmaker[AsyncSession], metadata: dict[str, An
                 )
             )
         ).first()
-    if row is None:
-        raise CallSetupError("not_found", "call not found or already started", 404)
-    call, version, agent, outbound_trunk_id = row
+        if row is None:
+            raise CallSetupError("not_found", "call not found or already started", 404)
+        call, version, agent, outbound_trunk_id = row
+        # Checked again: a test call's link can be opened minutes after it was made.
+        limits = await limits_for(s, org_id, defaults)
+        free = await line_free(s, org_id, limits, besides=call_id, reserved=False)
+        if free:
+            await s.merge(
+                OpenCall(call_id=call_id, organization_id=org_id, running_at=datetime.now(UTC))
+            )
+        else:
+            _turn_away(call)
+            await s.execute(delete(OpenCall).where(OpenCall.call_id == call_id))
+    if not free:
+        raise _lines_busy()
     return _loaded(call, version, agent, outbound_trunk_id)
 
 
@@ -154,6 +206,7 @@ async def create_inbound_call(
     room_name: str,
     from_number: str | None,
     to_number: str | None,
+    defaults: Limits,
 ) -> LoadedCall:
     """Worker side, for a phone call to a business number: number -> agent -> the agent's
     published version, resolved now, so reassigning a number or publishing a new version
@@ -197,9 +250,14 @@ async def create_inbound_call(
             phone_number_id=number.id,
         )
         s.add(call)
-        s.add(OpenCall(call_id=call_id, organization_id=call.organization_id))
-        await s.flush()
-        return _loaded(call, version, agent)
+        free = await line_free(s, org_id, await limits_for(s, org_id, defaults))
+        if free:
+            s.add(OpenCall(call_id=call_id, organization_id=org_id, running_at=datetime.now(UTC)))
+        else:
+            _turn_away(call)
+    if not free:
+        raise _lines_busy()
+    return _loaded(call, version, agent)
 
 
 # ---------------------------------------------------------------- outgoing calls
@@ -226,6 +284,7 @@ async def create_outbound_call(
     agent_id: uuid.UUID | None,
     now: datetime,
     timezone: str,
+    defaults: Limits,
 ) -> Call:
     """API side: validate and record an outgoing call. The worker dials it."""
     number = await s.scalar(
@@ -278,7 +337,5 @@ async def create_outbound_call(
         phone_number_id=number.id,
         created_by_user_id=user_id,
     )
-    s.add(call)
-    s.add(OpenCall(call_id=call_id, organization_id=call.organization_id))
-    await s.flush()
+    await _open(s, call, defaults)
     return call

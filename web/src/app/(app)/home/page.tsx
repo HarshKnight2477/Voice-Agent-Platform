@@ -10,6 +10,7 @@ import { useKnowledgeBases, usePhoneNumbers } from "@/features/agents/api";
 import { useAgents, useOrgKey } from "@/features/agents/queries";
 import { percent, useCallAnalytics } from "@/features/analytics/api";
 import { useMe } from "@/features/auth/session";
+import { AllowanceNotice, UsageCard } from "@/features/usage/usage-card";
 import { api, unwrap } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
 
@@ -82,6 +83,8 @@ export default function HomePage() {
           </Link>
         }
       />
+
+      <AllowanceNotice />
 
       <section aria-label="Today" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -174,6 +177,8 @@ export default function HomePage() {
               </ol>
             </Card>
           )}
+
+          <UsageCard />
 
           <Card>
             <div className="flex items-center justify-between">

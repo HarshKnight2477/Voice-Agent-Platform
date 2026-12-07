@@ -33,6 +33,7 @@ const END_REASON: Record<string, string> = {
   model_unavailable: "The AI model wasn't available, so the agent apologised and ended the call",
   speech_unavailable: "Speech wasn't working, so the agent apologised and ended the call",
   connection_lost: "The connection was lost",
+  all_lines_busy: "All your lines were busy, so the caller was asked to call back",
   never_connected: "The call never connected",
   setup_failed: "The agent couldn't be started",
   agent_error: "Something went wrong on our side",

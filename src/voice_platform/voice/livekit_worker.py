@@ -44,6 +44,7 @@ from livekit.agents import (
     llm,
     stt,
 )
+from livekit.agents.utils.hw import get_cpu_monitor
 from livekit.agents.voice.agent_session import SessionConnectOptions
 from livekit.plugins import silero
 
@@ -79,6 +80,7 @@ from voice_platform.tools.catalog import PLATFORM_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
 from voice_platform.usage.costing import CallCost, PriceBook, call_usage, transport_provider
+from voice_platform.usage.limits import Limits
 from voice_platform.voice.clips import CLIP_TEXT, Clip, clip_audio
 from voice_platform.voice.speech_stack import (
     build_stt,
@@ -203,8 +205,30 @@ def prewarm(proc: JobProcess) -> None:
     preload_llm_provider(settings)
 
 
+FULL = 0.7  # LiveKit's own limit in production: at this load a worker takes no new calls
+CALLS_PER_CORE = 4  # LiveKit suggests 4 cores for 10 to 25 calls
+
+
+def worker_load(processor: float, calls: int, max_calls: int) -> float:
+    """How busy a worker is: by its processor or its number of calls, whichever is nearer
+    the limit."""
+    return max(processor, FULL * calls / max_calls)
+
+
+class PlatformServer(AgentServer):
+    """Counts calls it has accepted but not started yet exactly. LiveKit estimates them, and
+    for an idle worker the estimate is so high that when several people ring in the same
+    moment some are never answered (seen in scripts/load_test.py with RING_WITHIN=0)."""
+
+    max_calls = 0  # 0 = CALLS_PER_CORE
+
+    def _get_effective_load(self) -> float:
+        most = self.max_calls or max(1, round(CALLS_PER_CORE * get_cpu_monitor().cpu_count()))
+        return worker_load(self._worker_load, len(self.active_jobs) + self._reserved_slots, most)
+
+
 # Processes kept warm so a call doesn't wait ~4 s for one to start (WORKER_IDLE_PROCESSES).
-server = AgentServer(num_idle_processes=1)
+server = PlatformServer(num_idle_processes=1)
 server.setup_fnc = prewarm
 
 
@@ -388,9 +412,17 @@ async def _play(session: AgentSession[Any], clip: Clip) -> None:
     await handle.wait_for_playout()
 
 
+async def _hang_up(ctx: JobContext) -> None:
+    """The agent leaving doesn't end the call: the caller would stay on a silent line."""
+    try:
+        await asyncio.wait_for(LiveKitProvider(_settings()).hang_up(ctx.room.name), timeout=5)
+    except Exception as exc:
+        log.error("worker.hang_up_failed", room=ctx.room.name, error=type(exc).__name__)
+
+
 async def _apologise(ctx: JobContext, clip: Clip) -> None:
-    """Answered, but there is no agent to talk to: say so instead of dead air. Uses a
-    recorded sentence, so it works whatever else is down."""
+    """Answered, but there is no agent to talk to: say so instead of dead air, and hang up.
+    Uses a recorded sentence, so it works whatever else is down."""
     try:
         session: AgentSession[Any] = AgentSession()
         await session.start(room=ctx.room, agent=Agent(instructions=""))
@@ -398,6 +430,7 @@ async def _apologise(ctx: JobContext, clip: Clip) -> None:
         await session.aclose()
     except Exception as exc:  # the caller may have hung up already
         log.warning("worker.apology_failed", error=type(exc).__name__)
+    await _hang_up(ctx)
 
 
 async def _while_database_returns[T](load: Callable[[], Awaitable[T]]) -> T:
@@ -413,7 +446,9 @@ async def _while_database_returns[T](load: Callable[[], Awaitable[T]]) -> T:
             await asyncio.sleep(0.5)
 
 
-async def _answer_phone_call(ctx: JobContext, sm: Any, metadata: dict[str, Any]) -> LoadedCall:
+async def _answer_phone_call(
+    ctx: JobContext, sm: Any, metadata: dict[str, Any], defaults: Limits
+) -> LoadedCall:
     """A phone call to a business number: wait for the caller (the SIP participant), then
     create the call record for whichever agent the number is assigned to right now."""
     t0 = time.perf_counter()
@@ -433,6 +468,7 @@ async def _answer_phone_call(ctx: JobContext, sm: Any, metadata: dict[str, Any])
             room_name=ctx.room.name,
             from_number=attrs.get("sip.phoneNumber"),
             to_number=attrs.get("sip.trunkPhoneNumber"),
+            defaults=defaults,
         )
     )
 
@@ -440,18 +476,22 @@ async def _answer_phone_call(ctx: JobContext, sm: Any, metadata: dict[str, Any])
 @server.rtc_session(agent_name=get_settings().livekit_agent_name)
 async def entrypoint(ctx: JobContext) -> None:
     settings = _settings()
-    engine = create_engine(settings)
+    # One process per call: keep one connection, so many calls don't use up the database's.
+    engine = create_engine(settings, pool_size=1, max_overflow=4)
+    defaults = Limits.from_settings(settings)
     sm = create_sessionmaker(engine)
     try:
         metadata = json.loads(ctx.job.metadata or "{}")
         if is_inbound_dispatch(metadata):
-            loaded = await _answer_phone_call(ctx, sm, metadata)
+            loaded = await _answer_phone_call(ctx, sm, metadata, defaults)
         else:
-            loaded = await _while_database_returns(lambda: load_call(sm, metadata))
+            loaded = await _while_database_returns(lambda: load_call(sm, metadata, defaults))
     except (CallSetupError, json.JSONDecodeError) as exc:
         log.warning("worker.call_rejected", reason=str(exc), room=ctx.room.name)
         if isinstance(exc, CallSetupError) and exc.code in ("no_agent", "not_published"):
             await _apologise(ctx, Clip.NOT_TAKING_CALLS)
+        elif isinstance(exc, CallSetupError) and exc.code == "lines_busy":
+            await _apologise(ctx, Clip.LINES_BUSY)
         await engine.dispose()
         ctx.shutdown(reason="call not found")
         return
@@ -557,6 +597,8 @@ async def entrypoint(ctx: JobContext) -> None:
         recorder.end(status=end_reason["status"], end_reason=end_reason["value"], outcome=outcome)
         save_cost()
         try:
+            if loaded.channel != "phone" or end_reason["status"] != "transferred":
+                await _hang_up(ctx)  # after a transfer the line belongs to the carrier
             if recording:
                 try:
                     await asyncio.wait_for(telephony.stop_recording(recording["id"]), timeout=5)
@@ -893,6 +935,7 @@ def main() -> None:
         drain_timeout=s.worker_drain_timeout_seconds,
         shutdown_process_timeout=SHUTDOWN_LIMIT,
     )
+    server.max_calls = s.worker_max_calls
     cli.run_app(server)
 
 

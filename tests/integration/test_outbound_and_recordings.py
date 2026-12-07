@@ -25,6 +25,7 @@ from voice_platform.telephony.ports import (
     RecordingInfo,
     TelephonyError,
 )
+from voice_platform.usage.limits import Limits
 
 pytestmark = pytest.mark.integration
 
@@ -160,7 +161,7 @@ async def test_outbound_call_is_recorded_and_dispatched_with_ids_only(
     room, meta = fake.dispatched[-1]
     assert room == f"call-{uuid.UUID(call_id).hex}"
     assert set(meta) == {"call_id", "organization_id", "agent_version_id"}
-    loaded = await load_call(app_sessions, meta)
+    loaded = await load_call(app_sessions, meta, Limits())
     assert loaded.direction == "outbound" and loaded.to_number == to
     assert loaded.outbound_trunk_id and str(loaded.agent_id) == agent_id
     detail = (await h.client.get(f"/api/v1/calls/{call_id}")).json()

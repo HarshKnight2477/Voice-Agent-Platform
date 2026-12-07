@@ -23,6 +23,7 @@ from voice_platform.shared.config import Settings, get_settings
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import Outcome, ToolExecutionRecord
 from voice_platform.usage.costing import PriceBook, UsageLine
+from voice_platform.usage.limits import Limits
 
 pytestmark = pytest.mark.integration
 
@@ -88,7 +89,7 @@ async def test_worker_side_recording_shows_up_in_the_inspector(
 ) -> None:
     h = harness
     _, meta = await _start_call(h)
-    loaded = await load_call(app_sessions, meta)
+    loaded = await load_call(app_sessions, meta, Limits())
     assert loaded.config.business.name == "Test Diner"
 
     rec = CallRecorder(app_sessions, loaded.organization_id, loaded.call_id)
@@ -140,7 +141,7 @@ async def test_worker_side_recording_shows_up_in_the_inspector(
     assert detail["duration_seconds"] is not None
 
     with pytest.raises(CallSetupError):  # a call can only be loaded once, while 'created'
-        await load_call(app_sessions, meta)
+        await load_call(app_sessions, meta, Limits())
 
 
 async def test_forged_metadata_finds_nothing(
@@ -150,9 +151,9 @@ async def test_forged_metadata_finds_nothing(
     harness.client.cookies.clear()
     other_org = (await signup(harness, org="Other")).json()["organization_id"]
     with pytest.raises(CallSetupError):
-        await load_call(app_sessions, {**meta, "organization_id": other_org})
+        await load_call(app_sessions, {**meta, "organization_id": other_org}, Limits())
     with pytest.raises(CallSetupError):
-        await load_call(app_sessions, {**meta, "agent_version_id": str(uuid.uuid4())})
+        await load_call(app_sessions, {**meta, "agent_version_id": str(uuid.uuid4())}, Limits())
 
 
 async def test_transcript_needs_its_own_permission(harness: Harness) -> None:
@@ -191,6 +192,17 @@ async def test_local_livekit_server_is_reachable() -> None:
     await LiveKitProvider(get_settings()).check_reachable()
 
 
+async def test_hanging_up_ends_the_room_and_is_safe_to_repeat() -> None:
+    settings = get_settings()
+    provider, room = LiveKitProvider(settings), f"hang-up-{uuid.uuid4().hex}"
+    async with provider._api() as lk:
+        await lk.room.create_room(lkapi.CreateRoomRequest(name=room))
+    assert room in await provider.active_rooms()
+    await provider.hang_up(room)
+    assert room not in await provider.active_rooms()
+    await provider.hang_up(room)  # already over
+
+
 async def test_call_history_filters(
     harness: Harness, app_sessions: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -203,7 +215,7 @@ async def test_call_history_filters(
         ).json()
         ids.append(body["call_id"])
     meta = json.loads(_verifier().verify(body["token"]).room_config.agents[0].metadata)
-    loaded = await load_call(app_sessions, meta)
+    loaded = await load_call(app_sessions, meta, Limits())
     rec = CallRecorder(app_sessions, loaded.organization_id, loaded.call_id)
     rec.mark_started()
     rec.end(status="completed", end_reason="caller_hung_up", outcome="task_completed")
@@ -234,7 +246,7 @@ async def _call_with_cost(h: Harness, sm: async_sessionmaker[AsyncSession]) -> t
         await h.client.post(f"/api/v1/agents/{agent_id}/test-calls", json={}, headers=headers)
     ).json()
     meta = json.loads(_verifier().verify(body["token"]).room_config.agents[0].metadata)
-    loaded = await load_call(sm, meta)
+    loaded = await load_call(sm, meta, Limits())
     rec = CallRecorder(sm, loaded.organization_id, loaded.call_id)
     rec.mark_started()
     book = PriceBook.from_dict(

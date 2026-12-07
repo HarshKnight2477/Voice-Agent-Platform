@@ -27,6 +27,7 @@ from voice_platform.api import (
     organizations,
     telephony,
     tools,
+    usage,
     voices,
 )
 from voice_platform.api.dependencies import CSRF_HEADER, SESSION_COOKIE
@@ -47,6 +48,8 @@ from voice_platform.shared.http_security import RateLimitMiddleware, SecurityHea
 from voice_platform.shared.logging import configure_logging, get_logger
 from voice_platform.shared.rate_limit import RedisRateLimiter
 from voice_platform.shared.request_context import REQUEST_ID_HEADER, RequestContextMiddleware
+from voice_platform.usage.alerts import run_usage_alerts
+from voice_platform.usage.limits import Limits
 
 log = get_logger(__name__)
 
@@ -67,6 +70,7 @@ def build_routes(app: FastAPI) -> None:
     app.include_router(voices.router)
     app.include_router(integrations.router)
     app.include_router(tools.router)
+    app.include_router(usage.router)
 
 
 def install_middleware(app: FastAPI, settings: Settings) -> None:
@@ -134,12 +138,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cleanup = asyncio.create_task(
             run_cleanup(app.state.sessionmaker, app.state.telephony, stop)
         )
+        alerts = asyncio.create_task(
+            run_usage_alerts(
+                app.state.sessionmaker,
+                app.state.email_sender,
+                Limits.from_settings(settings),
+                settings.public_app_url.rstrip("/"),
+                stop,
+            )
+        )
         log.info("app.started", env=settings.app_env.value, version=__version__)
         try:
             yield
         finally:
             stop.set()
-            for task in (worker, tests_worker, cleanup):
+            for task in (worker, tests_worker, cleanup, alerts):
                 if task is not None:
                     await task
             await redis.aclose()

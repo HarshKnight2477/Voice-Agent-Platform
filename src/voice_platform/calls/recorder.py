@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -29,6 +29,7 @@ from voice_platform.calls.models import (
     CallEvent,
     CallMessage,
     CallRecording,
+    OpenCall,
     ToolExecution,
     UsageRecord,
 )
@@ -38,6 +39,7 @@ from voice_platform.shared.logging import get_logger
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import ToolExecutionRecord
 from voice_platform.usage.costing import CallCost
+from voice_platform.usage.models import UsageCheck
 
 log = get_logger(__name__)
 
@@ -234,13 +236,20 @@ class CallRecorder:
         self._enqueue("recording_stopped", write)
 
     def end(self, *, status: str, end_reason: str, outcome: str | None = None) -> None:
-        self._update_call(
-            "end",
-            status=status,
-            end_reason=end_reason[:64],
-            outcome=outcome,
-            ended_at=datetime.now(UTC),
-        )
+        ended_at = datetime.now(UTC)
+
+        async def write(s: AsyncSession) -> None:
+            await s.execute(
+                update(Call)
+                .where(Call.id == self._call)
+                .values(
+                    status=status, end_reason=end_reason[:64], outcome=outcome, ended_at=ended_at
+                )
+            )
+            # Frees the line for the business's next call.
+            await s.execute(delete(OpenCall).where(OpenCall.call_id == self._call))
+
+        self._enqueue("end", write)
 
     def save_cost(
         self,
@@ -285,6 +294,10 @@ class CallRecorder:
                     avg_response_ms=avg_response_ms,
                     slowest_response_ms=slowest_response_ms,
                 )
+            )
+            # Is the month's allowance running out? (usage/alerts.py)
+            await s.execute(
+                insert(UsageCheck).values(organization_id=self._org).on_conflict_do_nothing()
             )
 
         self._enqueue("cost", write)

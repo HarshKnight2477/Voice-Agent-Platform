@@ -18,11 +18,13 @@ from voice_platform.agent_tests.worker import enqueue
 from voice_platform.agents import service
 from voice_platform.agents.config_schema import AgentConfig
 from voice_platform.agents.models import AgentConfiguration, AgentVersion
-from voice_platform.api.dependencies import AuthContext, Meta, SessionMaker, require
+from voice_platform.api.dependencies import AppSettings, AuthContext, Meta, SessionMaker, require
 from voice_platform.api.errors import AppError
 from voice_platform.audit.models import AuditLog
+from voice_platform.calls.service import CallSetupError, check_allowance
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.tenancy.permissions import Permission
+from voice_platform.usage.limits import Limits
 
 router = APIRouter(prefix="/api/v1", tags=["agent tests"])
 
@@ -255,9 +257,14 @@ async def start_test_run(
     body: TestRunCreate,
     sm: SessionMaker,
     meta: Meta,
+    settings: AppSettings,
     ctx: AuthContext = require(Permission.AGENTS_WRITE),
 ) -> TestRunOut:
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        try:
+            await check_allowance(s, ctx.organization_id, Limits.from_settings(settings))
+        except CallSetupError as exc:
+            raise AppError(exc.status, exc.code, exc.message) from None
         try:
             await service.get_agent(s, agent_id, lock=True)  # one start at a time per agent
         except service.AgentError as exc:

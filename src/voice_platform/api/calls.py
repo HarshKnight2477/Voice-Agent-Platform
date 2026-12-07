@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 
 from voice_platform.api.dependencies import (
     AppSettings,
@@ -37,6 +37,7 @@ from voice_platform.calls.models import (
     CallEvent,
     CallMessage,
     CallRecording,
+    OpenCall,
     ToolExecution,
     UsageRecord,
 )
@@ -55,6 +56,7 @@ from voice_platform.telephony.service import TelephonySetupError, normalize_e164
 from voice_platform.tenancy.models import Organization
 from voice_platform.tenancy.permissions import Permission
 from voice_platform.usage.costing import UNIT
+from voice_platform.usage.limits import Limits
 
 router = APIRouter(prefix="/api/v1", tags=["calls"])
 
@@ -205,6 +207,7 @@ async def start_test_call(
                 agent_id=agent_id,
                 version_id=body.version_id,
                 user_id=ctx.user_id,
+                defaults=Limits.from_settings(settings),
             )
         except CallSetupError as exc:
             raise AppError(exc.status, exc.code, exc.message) from None
@@ -430,6 +433,7 @@ async def start_outbound_call(
                 agent_id=body.agent_id,
                 now=datetime.now(UTC),
                 timezone=org.timezone,
+                defaults=Limits.from_settings(settings),
             )
         except CallSetupError as exc:
             raise AppError(exc.status, exc.code, exc.message) from None
@@ -454,6 +458,7 @@ async def start_outbound_call(
             row = await s.get(Call, call.id, with_for_update=True)
             assert row is not None
             row.status, row.end_reason = "failed", "agent_unavailable"
+            await s.execute(delete(OpenCall).where(OpenCall.call_id == call.id))
         raise AppError(
             503, "agent_unavailable", "The agent couldn't be started. Try again."
         ) from None

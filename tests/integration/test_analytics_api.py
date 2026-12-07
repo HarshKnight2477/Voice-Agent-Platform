@@ -16,6 +16,7 @@ from voice_platform.calls.models import Call
 from voice_platform.calls.service import LoadedCall, load_call
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.tenancy.models import Organization
+from voice_platform.usage.limits import Limits
 
 pytestmark = pytest.mark.integration
 
@@ -28,7 +29,9 @@ async def _business_with_calls(
         await h.client.post(f"/api/v1/agents/{agent_id}/test-calls", json={}, headers=headers)
     ).json()
     loaded = await load_call(
-        sm, json.loads(_verifier().verify(body["token"]).room_config.agents[0].metadata)
+        sm,
+        json.loads(_verifier().verify(body["token"]).room_config.agents[0].metadata),
+        Limits(),
     )
     now = datetime.now(UTC)
 

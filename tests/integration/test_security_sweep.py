@@ -450,7 +450,7 @@ async def test_another_business_cannot_reach_anything(h: Harness) -> None:
 
 # Work queues hold ids only and are read across businesses by the background runners, which
 # then do the work inside the record's own business context. No endpoint reads them.
-QUEUE_TABLES = {"knowledge_jobs", "agent_test_jobs", "open_calls"}
+QUEUE_TABLES = {"knowledge_jobs", "agent_test_jobs", "open_calls", "usage_checks"}
 
 
 async def test_every_business_table_has_row_level_security(owner_engine: AsyncEngine) -> None:

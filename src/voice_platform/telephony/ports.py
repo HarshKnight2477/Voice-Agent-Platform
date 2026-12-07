@@ -105,6 +105,10 @@ class TelephonyProvider(Protocol):
         """Remove the routing. Missing objects are not an error."""
         ...
 
+    async def hang_up(self, room: str) -> None:
+        """End the call for everyone in it. A call that is already over is not an error."""
+        ...
+
     async def transfer_call(
         self, *, room: str, participant_identity: str, destination: str, ringing_seconds: int = 30
     ) -> None:

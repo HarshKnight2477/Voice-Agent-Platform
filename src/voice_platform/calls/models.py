@@ -102,10 +102,14 @@ class OpenCall(Base):
     __tablename__ = "open_calls"
 
     call_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, server_default=func.now()
     )
+    # A worker has taken the call: it holds one of the business's lines (usage/limits.py).
+    running_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CallMessage(Base):

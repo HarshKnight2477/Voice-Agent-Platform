@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from voice_platform.calls.service import CallSetupError, create_inbound_call
 from voice_platform.shared.config import get_settings
 from voice_platform.telephony.ports import InboundNumberSpec, InboundRouting, TelephonyError
+from voice_platform.usage.limits import Limits
 
 pytestmark = pytest.mark.integration
 
@@ -278,7 +279,12 @@ async def test_inbound_call_resolves_to_the_published_version(
 
     with pytest.raises(CallSetupError) as no_agent:
         await create_inbound_call(
-            app_sessions, meta, room_name="call-x", from_number=None, to_number=None
+            app_sessions,
+            meta,
+            room_name="call-x",
+            from_number=None,
+            to_number=None,
+            defaults=Limits(),
         )
     assert no_agent.value.code == "no_agent"
 
@@ -292,7 +298,12 @@ async def test_inbound_call_resolves_to_the_published_version(
     )
     with pytest.raises(CallSetupError) as unpublished:
         await create_inbound_call(
-            app_sessions, meta, room_name="call-x", from_number=None, to_number=None
+            app_sessions,
+            meta,
+            room_name="call-x",
+            from_number=None,
+            to_number=None,
+            defaults=Limits(),
         )
     assert unpublished.value.code == "not_published"
 
@@ -306,6 +317,7 @@ async def test_inbound_call_resolves_to_the_published_version(
         room_name="call-abc",
         from_number="+919811112222",
         to_number=number["e164"],
+        defaults=Limits(),
     )
     assert str(loaded.agent_id) == agent_id
     call = (await h.client.get(f"/api/v1/calls/{loaded.call_id}")).json()
@@ -315,7 +327,12 @@ async def test_inbound_call_resolves_to_the_published_version(
     forged = {**meta, "organization_id": str(uuid.uuid4())}
     with pytest.raises(CallSetupError) as nf:
         await create_inbound_call(
-            app_sessions, forged, room_name="call-y", from_number=None, to_number=None
+            app_sessions,
+            forged,
+            room_name="call-y",
+            from_number=None,
+            to_number=None,
+            defaults=Limits(),
         )
     assert nf.value.code == "not_found"
 

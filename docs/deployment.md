@@ -51,6 +51,33 @@ new calls.
 - One API and one worker. More servers need the shared file storage above, then any number
   of API and worker containers behind the same database and Redis.
 
+## How many calls
+**One worker** takes `WORKER_MAX_CALLS` calls at once (default: 4 per processor core) and no
+new ones while its processor is over 70% busy. Each call is its own process: 40 calls used
+about 4 GB of memory in a test. `WORKER_IDLE_PROCESSES` are kept ready, so that many people
+can ring in the same moment without waiting for a process to start.
+
+When every worker is full, a new phone caller hears ringing until their carrier gives up
+(about 30 s in the test), and a browser test call says the agent didn't pick up. LiveKit logs
+"no worker is available". Add a worker before that happens: any number can run at once.
+
+**One business** is limited by these settings, so it can't use up everyone's lines or run up
+a bill:
+
+| Setting | Over the limit |
+|---|---|
+| `CALLS_AT_ONCE_PER_BUSINESS` | Callers hear "all our lines are busy" and the line is hung up; outgoing and test calls are refused |
+| `MONTHLY_MINUTES_PER_BUSINESS`, `MONTHLY_BUDGET_USD_PER_BUSINESS` | Outgoing calls, test calls and agent tests stop until next month. Incoming calls are still answered and no live call is cut off. Owners and admins get an email at 80% and 100% |
+
+To see or change one business's limits (`default` goes back to the setting):
+`python -m voice_platform.cli set-limits BUSINESS_ID --calls-at-once 20 --monthly-minutes 5000`
+
+**Measuring.** Test on the server you will use; numbers from a PC don't carry over. Locally:
+start the API with the settings listed in `scripts/load_test.py`, build the image and run the
+worker with `scripts/linux_worker.sh`, then `uv run python scripts/load_test.py calls 1 4 8`.
+`scripts/load_stand_ins.py` replaces speech and the model with fixed-speed stand-ins, to
+measure the platform alone. Results are in the build log, Phase 8.4.
+
 ## Rehearsing on a development PC (`deploy/rehearsal/`)
 Runs the hosted images with `APP_ENV=staging` (so every startup check applies) on this PC,
 borrowing its development LiveKit, Ollama and speech servers and catching account emails
