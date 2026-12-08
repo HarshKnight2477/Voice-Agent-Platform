@@ -25,6 +25,8 @@ from voice_platform.telephony.ports import TelephonyProvider
 
 PASSWORD = "a-long-test-password-1"
 TEST_MASTER_KEY = generate_key()
+# Never this machine's: what signs the tokens must not depend on where the tests run.
+LIVEKIT_KEY, LIVEKIT_SECRET = "harness-key", "harness-secret-not-used-anywhere-else"
 
 
 @dataclass
@@ -74,6 +76,8 @@ async def make_harness(
         public_app_url="http://dashboard.test",
         api_rate_limit_per_minute=10_000,
         credentials_master_key=SecretStr(TEST_MASTER_KEY),
+        livekit_api_key=LIVEKIT_KEY,
+        livekit_api_secret=SecretStr(LIVEKIT_SECRET),
     ).model_copy(update=overrides)
     app = FastAPI()
     install_middleware(app, settings)

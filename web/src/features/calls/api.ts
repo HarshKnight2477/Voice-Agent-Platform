@@ -29,15 +29,18 @@ export function statusTone(status: string): "success" | "danger" | "primary" | "
   return status === "completed" ? "success" : status === "failed" ? "danger" : status === "transferred" ? "primary" : "neutral";
 }
 
-/** The business's time zone: every time on the calls pages is shown in it. */
-export function useOrgTimezone(): string | undefined {
+export function useOrganization() {
   const org = useOrgKey();
-  const q = useQuery({
+  return useQuery({
     queryKey: [org, "organization"],
     queryFn: async () => unwrap(await api.GET("/api/v1/organizations/current")),
     staleTime: 5 * 60_000,
   });
-  return q.data?.timezone;
+}
+
+/** The business's time zone: every time on the calls pages is shown in it. */
+export function useOrgTimezone(): string | undefined {
+  return useOrganization().data?.timezone;
 }
 
 export function formatWhen(iso: string, timeZone?: string): string {

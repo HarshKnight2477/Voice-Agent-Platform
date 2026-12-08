@@ -719,3 +719,35 @@ situation twice).
 - The word rules are English only.
 - Voices and noise are synthetic. Real people and a real carrier still have to be tried.
 - Tests: backend 521 passed (1 skipped), web 10 passed.
+
+## Phase 8.6 — Backup, restore drill and readiness review
+The last step of Phase 8. The result of the review is in `production-readiness.md`: 8 things to do
+before anyone outside uses the platform.
+
+**Built**
+- **Backups** (`deploy/backup/backup.sh`, the `backup` service). Nothing was backed up before.
+  Database, files and settings go into one encrypted file every 6 hours, and a restore is tried
+  by itself every week.
+- **Deleting old data** (`calls/retention.py`, migration 0015). "Keep data for 90 days" was a
+  setting that nothing acted on. It now works, once a day per business, and can be changed on the
+  Calls page.
+- **Emails to the operator** (`operations.py`) when backups stop or the disk fills up, and two
+  addresses for an outside uptime monitor: `/healthz` and `/healthz/calls`.
+- Logs on the server are limited in size, and the speech images are fixed to the tested version.
+
+**The drill** (`scripts/restore_drill.py`): a full copy of the hosted setup was filled, backed up and
+destroyed, then brought back from the repository, the backup file and the passphrase. 24 of 24
+checks: every row, file, right and row-level security rule identical, the owner signs in, a
+recording plays, documents can be searched, stored passwords can be read. Back online in 32 s
+(little data, images already built). A wrong passphrase, damaged files, a restore while running and
+a restore over data were all refused.
+
+**Fixed: the checks on GitHub** failed on every push from 8.1 to 8.5. Three tests need a LiveKit
+server and one used this PC's settings. The vulnerability scans come after the tests, so the
+Python one had never run there; run here, both find nothing.
+
+**Limits that remain**
+- Up to 6 hours of data can be lost. Backups are on the same server until they are copied away.
+- The drill ran on this PC with a small database, not on a rented server.
+- The GitHub fix was checked in a copy of its setup on this PC (Windows). The next push confirms it.
+- Tests: backend 531 passed (1 skipped), web 13 passed.

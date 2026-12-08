@@ -22,3 +22,4 @@ Start with **[phase-0-architecture-report.md](phase-0-architecture-report.md)**.
 | [testing.md](testing.md) | Test strategy and evaluation |
 | [troubleshooting.md](troubleshooting.md) | Common issues |
 | [disaster-recovery.md](disaster-recovery.md) | Backups and recovery |
+| [production-readiness.md](production-readiness.md) | What is tested and what still blocks a launch |

@@ -63,6 +63,8 @@ def _hosted(settings: Settings, **over: object) -> Settings:
         "smtp_from": "Voice <no-reply@example.com>",
         "llm_provider": "anthropic",
         "anthropic_api_key": SecretStr("key"),
+        "embedding_provider": "ollama",
+        "operator_email": "operator@example.com",
         **over,
     }
     return Settings(_env_file=None, **values)  # type: ignore[call-arg, arg-type]
@@ -81,6 +83,7 @@ def test_hosted_settings_accept_a_complete_production_setup(settings: Settings) 
         ({"livekit_api_secret": SecretStr("secret")}, "LIVEKIT_API_SECRET"),
         ({"email_provider": "console"}, "EMAIL_PROVIDER"),
         ({"smtp_host": ""}, "EMAIL_PROVIDER"),
+        ({"operator_email": ""}, "OPERATOR_EMAIL"),
         ({"anthropic_api_key": None}, "ANTHROPIC_API_KEY"),
         ({"embedding_provider": "hashing"}, "EMBEDDING_PROVIDER"),
     ],

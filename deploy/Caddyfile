@@ -1,12 +1,21 @@
 # HTTPS for the dashboard (certificates are issued and renewed automatically once APP_DOMAIN
 # points at this server). /api goes straight to the API; everything else to the dashboard.
-# The API's health checks and docs are not routed, so they stay private.
+# For an uptime monitor: /healthz (API, database, Redis) and /healthz/calls (the agent worker
+# is connected and can take calls) answer 200 when all is well. Nothing else internal is routed.
 
 {$APP_DOMAIN} {
 	encode zstd gzip
 
 	handle /api/* {
 		reverse_proxy api:8000
+	}
+	handle /healthz {
+		rewrite * /health/ready
+		reverse_proxy api:8000
+	}
+	handle /healthz/calls {
+		rewrite * /
+		reverse_proxy worker:8081
 	}
 	handle {
 		reverse_proxy web:3000

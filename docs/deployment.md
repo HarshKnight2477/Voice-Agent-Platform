@@ -39,10 +39,15 @@ reach it at a different address than this server does, set `LIVEKIT_PUBLIC_URL`.
 **Phone numbers.** With LiveKit Cloud, SIP is part of the project. With your own LiveKit,
 run LiveKit SIP next to it. Carriers are configured per business in the dashboard either way.
 
-**Deploying a new version.** `docker compose up -d --build`. The worker finishes live calls
+**Deploying a new version.** `docker compose exec backup backup now`, then
+`docker compose up -d --build`. The worker finishes live calls
 before it stops (Docker waits `WORKER_STOP_GRACE`, which must be longer than
 `WORKER_DRAIN_TIMEOUT_SECONDS`). Run a second worker while the first drains to keep taking
 new calls.
+
+**Backups and monitoring.** The `backup` service saves everything to an encrypted file every 6
+hours. Copying those files elsewhere, restoring them and what to monitor:
+[disaster-recovery.md](disaster-recovery.md).
 
 **Known limits of the one-server setup.**
 - Knowledge uploads and call recordings live on Docker volumes on this server. Recordings
@@ -92,14 +97,14 @@ Outside `local`/`test` the API and worker refuse to start unless:
 - `COOKIE_SECURE=true` and `PUBLIC_APP_URL` is `https://`;
 - the LiveKit address browsers use is `wss://`, the key isn't the development one and the
   secret is 32+ characters;
-- account emails go through SMTP (`EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_FROM`);
+- account emails go through SMTP (`EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_FROM`), and `OPERATOR_EMAIL` is set;
 - `ANTHROPIC_API_KEY` is set when `LLM_PROVIDER=anthropic`;
 - knowledge search uses a real embedding model (not the `hashing` test stand-in).
 Interactive API docs (`/docs`, `/openapi.json`) are off in production.
 
 ## CI (`.github/workflows/ci.yml`)
 On every push and pull request: ruff, mypy, every test (unit and integration) against real
-PostgreSQL and Redis, the dashboard's lint, types, tests and production build, dependency
+PostgreSQL, Redis and LiveKit, the dashboard's lint, types, tests and production build, dependency
 vulnerability scans (`pip-audit`, `pnpm audit`), both images built, and the hosted compose
 file validated. Images are built but not pushed; publishing to a registry and deploying come
 with the chosen hosting provider.

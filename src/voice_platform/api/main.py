@@ -33,12 +33,14 @@ from voice_platform.api import (
 from voice_platform.api.dependencies import CSRF_HEADER, SESSION_COOKIE
 from voice_platform.api.errors import install_error_handlers
 from voice_platform.calls.cleanup import run_cleanup
+from voice_platform.calls.retention import run_retention
 from voice_platform.identity.email import build_email_sender
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
 from voice_platform.infrastructure.health import LiveDependencyChecker
 from voice_platform.infrastructure.redis import create_redis
 from voice_platform.knowledge.processor import run_worker
 from voice_platform.knowledge.retrieval import KnowledgeRetriever
+from voice_platform.operations import run_watch
 from voice_platform.providers.embeddings.factory import build_embedding_provider
 from voice_platform.providers.llm.factory import build_llm_provider
 from voice_platform.providers.storage.local import LocalFileStore
@@ -147,12 +149,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 stop,
             )
         )
+        retention = asyncio.create_task(
+            run_retention(app.state.sessionmaker, settings.recordings_dir, stop)
+        )
+        watch = (
+            asyncio.create_task(run_watch(settings, app.state.email_sender, stop))
+            if settings.operator_email
+            else None
+        )
         log.info("app.started", env=settings.app_env.value, version=__version__)
         try:
             yield
         finally:
             stop.set()
-            for task in (worker, tests_worker, cleanup, alerts):
+            for task in (worker, tests_worker, cleanup, alerts, retention, watch):
                 if task is not None:
                     await task
             await redis.aclose()

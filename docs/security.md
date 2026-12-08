@@ -1,5 +1,9 @@
 # Security Architecture
 
+The design, including parts that are not built yet: two-step sign-in, API keys, inbound webhooks,
+transcript redaction, a pre-commit secret scan. What is built and tested is in
+[production-readiness.md](production-readiness.md).
+
 ## Threat model highlights
 SQLi, XSS, CSRF, SSRF, broken access control, tenant leakage, prompt injection, tool abuse, credential theft, webhook spoofing/replay, rate-limit abuse, malicious uploads, data exfiltration, session theft, privilege escalation, toll fraud on outbound SIP.
 
@@ -48,7 +52,7 @@ Verify signature (LiveKit signed JWT; carrier/integration HMAC), check timestamp
 - Dependency scanning (pip-audit, npm audit) and SAST in CI.
 
 ## Recordings & PII
-Per-tenant/agent settings: recording on/off, transcript on/off, retention days, PII redaction (transcript), access/download/export/delete permissions. Retention purge job. Logs never contain transcripts or secrets.
+Per-tenant/agent settings: recording on/off, transcript on/off, retention days, PII redaction (transcript), access/download/export/delete permissions. Once a day `calls/retention.py` deletes what is older than the business keeps (`data_retention_days`, 90 by default, changed on the Calls page): transcripts, timelines, recordings, messages, sent texts and emails, past bookings and callers' numbers. Call times, results and costs stay. Logs never contain transcripts or secrets.
 
 ## Compliance
 No HIPAA, PCI, SOC 2 or GDPR claims until the controls are implemented and independently verified. Regulated-industry templates ship with configurable controls (no recording, short retention, redaction, stricter verification) instead.

@@ -4888,6 +4888,19 @@
       "title": "Cost Usd",
       "description": "What the call cost in provider charges. Only for roles that can view costs, and only when the platform shows costs to businesses."
      },
+     "details_deleted_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Details Deleted At",
+      "description": "When the conversation, recording and caller's number were deleted, because the call is older than the business keeps them"
+     },
      "input_tokens": {
       "type": "integer",
       "title": "Input Tokens"
@@ -4975,6 +4988,7 @@
      "duration_seconds",
      "avg_response_ms",
      "cost_usd",
+     "details_deleted_at",
      "input_tokens",
      "output_tokens",
      "slowest_response_ms",
@@ -5293,6 +5307,19 @@
       ],
       "title": "Cost Usd",
       "description": "What the call cost in provider charges. Only for roles that can view costs, and only when the platform shows costs to businesses."
+     },
+     "details_deleted_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Details Deleted At",
+      "description": "When the conversation, recording and caller's number were deleted, because the call is older than the business keeps them"
      }
     },
     "type": "object",
@@ -5314,7 +5341,8 @@
      "ended_at",
      "duration_seconds",
      "avg_response_ms",
-     "cost_usd"
+     "cost_usd",
+     "details_deleted_at"
     ],
     "title": "CallSummary"
    },

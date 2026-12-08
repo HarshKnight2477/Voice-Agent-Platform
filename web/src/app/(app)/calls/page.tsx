@@ -21,6 +21,7 @@ import {
   useCallHistory,
   useOrgTimezone,
 } from "@/features/calls/api";
+import { RetentionCard } from "@/features/calls/retention-card";
 
 const PERIODS = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days", all: "All time" } as const;
 type Period = keyof typeof PERIODS;
@@ -157,6 +158,7 @@ export default function CallsPage() {
           </Button>
         </div>
       )}
+      <RetentionCard />
     </div>
   );
 }

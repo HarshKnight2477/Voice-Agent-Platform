@@ -113,6 +113,10 @@ class CallSummary(BaseModel):
         description="What the call cost in provider charges. Only for roles that can view "
         "costs, and only when the platform shows costs to businesses."
     )
+    details_deleted_at: datetime | None = Field(
+        description="When the conversation, recording and caller's number were deleted, "
+        "because the call is older than the business keeps them"
+    )
 
 
 class UsageOut(BaseModel):
@@ -186,6 +190,7 @@ def _summary(c: Call, *, show_cost: bool = False) -> CallSummary:
         duration_seconds=duration,
         avg_response_ms=c.avg_response_ms,
         cost_usd=float(c.cost_usd) if show_cost and c.cost_usd is not None else None,
+        details_deleted_at=c.details_deleted_at,
     )
 
 

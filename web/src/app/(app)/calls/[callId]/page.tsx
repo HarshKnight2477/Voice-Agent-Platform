@@ -154,6 +154,13 @@ export default function CallInspectorPage() {
         }
       />
 
+      {c.details_deleted_at && (
+        <Alert tone="warning">
+          What was said, the recording and the caller&apos;s number were deleted on{" "}
+          {formatWhen(c.details_deleted_at, tz)}, because your business doesn&apos;t keep them longer.
+        </Alert>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Duration" value={formatDuration(c.duration_seconds)} hint={`${c.turns} caller turns`} />
         <StatCard
@@ -176,12 +183,14 @@ export default function CallInspectorPage() {
       {canListen && <Recording state={recording.data} loading={recording.isLoading} canDownload={can(me, "recordings.download")} />}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-        <Card>
-          <h2 className="mb-4 font-display text-lg font-semibold">Conversation and timeline</h2>
-          <Timeline call={c} tz={tz} />
-        </Card>
+        {!c.details_deleted_at && (
+          <Card>
+            <h2 className="mb-4 font-display text-lg font-semibold">Conversation and timeline</h2>
+            <Timeline call={c} tz={tz} />
+          </Card>
+        )}
         <div className="space-y-6">
-        <Card className="h-fit">
+        {!c.details_deleted_at && <Card className="h-fit">
           <h2 className="mb-3 font-display text-lg font-semibold">Tools used</h2>
           {c.tools.length === 0 ? (
             <p className="text-sm text-muted">No tools were used on this call.</p>
@@ -204,7 +213,7 @@ export default function CallInspectorPage() {
               ))}
             </ul>
           )}
-        </Card>
+        </Card>}
         <Usage call={c} />
         </div>
       </div>

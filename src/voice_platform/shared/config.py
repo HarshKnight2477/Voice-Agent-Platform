@@ -155,6 +155,12 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_starttls: bool = True
 
+    # Who runs the platform: told when backups stop or the disk is nearly full (operations.py).
+    operator_email: str = ""
+    # Where the backup service notes the time of its last good backup. Empty = no backups here.
+    backup_status_file: str = ""
+    backup_every_hours: int = Field(default=6, ge=1, le=168)
+
     # Requests per minute per signed-in session (or per IP when signed out).
     api_rate_limit_per_minute: int = Field(default=600, ge=10)
     # Outgoing calls a business can start per hour: caps the damage (toll fraud) if an
@@ -197,6 +203,8 @@ class Settings(BaseSettings):
             problems.append("LIVEKIT_API_SECRET must be at least 32 characters")
         if self.email_provider != "smtp" or not (self.smtp_host and self.smtp_from):
             problems.append("EMAIL_PROVIDER must be smtp, with SMTP_HOST and SMTP_FROM set")
+        if not self.operator_email:
+            problems.append("OPERATOR_EMAIL must be set: it is told when backups stop")
         if self.llm_provider == "anthropic" and not self.anthropic_api_key:
             problems.append("ANTHROPIC_API_KEY must be set when LLM_PROVIDER=anthropic")
         if self.embedding_provider == "hashing":

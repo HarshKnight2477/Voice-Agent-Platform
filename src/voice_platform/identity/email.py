@@ -24,6 +24,7 @@ log = get_logger(__name__)
 class AccountEmail:
     to: str
     kind: str  # "verify_email" | "reset_password" | "invitation" | "usage_80" | "usage_100"
+    # | "backups_stopped" | "disk_nearly_full" (to the operator)
     link: str
 
 
@@ -48,6 +49,8 @@ _SUBJECTS = {
     "invitation": "You've been invited to join a business",
     "usage_80": "You've used 80% of this month's call allowance",
     "usage_100": "This month's call allowance is used up",
+    "backups_stopped": "Backups have stopped",
+    "disk_nearly_full": "The server's disk is nearly full",
 }
 _BODIES = {
     "verify_email": "Confirm your email address by opening this link:",
@@ -64,6 +67,15 @@ _BODIES = {
     "usage_100": (
         "Your voice agents have used all of this month's allowance. Outgoing calls and test "
         "calls have stopped until next month. Incoming calls are still answered. See your usage:"
+    ),
+    "backups_stopped": (
+        "There has been no good backup for a while. If the server broke now, everything since "
+        "the last one would be lost. On the server, look at: docker compose logs backup. "
+        "This is about:"
+    ),
+    "disk_nearly_full": (
+        "The server's disk is at least 85% full. When it is full, calls can't be saved and the "
+        "database stops. Remove old files or get a bigger disk. This is about:"
     ),
 }
 
@@ -87,7 +99,7 @@ class SmtpEmailSender:
         mail["From"], mail["To"] = self._from, email.to
         mail["Subject"] = _SUBJECTS.get(email.kind, "A message about your account")
         intro = _BODIES.get(email.kind, "Open this link:")
-        one_time = not email.kind.startswith("usage_")
+        one_time = email.kind in ("verify_email", "reset_password", "invitation")
         note = "\nThis link works once and expires soon.\n" if one_time else ""
         mail.set_content(f"{intro}\n\n{email.link}\n{note}")
         return mail

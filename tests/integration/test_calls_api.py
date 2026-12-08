@@ -10,7 +10,15 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from api_harness import Harness, csrf, make_harness, signup, unique_email
+from api_harness import (
+    LIVEKIT_KEY,
+    LIVEKIT_SECRET,
+    Harness,
+    csrf,
+    make_harness,
+    signup,
+    unique_email,
+)
 from livekit import api as lkapi
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,7 +27,7 @@ from voice_platform.calls.service import CallSetupError, load_call
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.runtime.llm import Usage
 from voice_platform.runtime.session import TurnMetrics, TurnResult
-from voice_platform.shared.config import Settings, get_settings
+from voice_platform.shared.config import get_settings
 from voice_platform.tools.base import ToolContext
 from voice_platform.tools.gateway import Outcome, ToolExecutionRecord
 from voice_platform.usage.costing import PriceBook, UsageLine
@@ -29,11 +37,7 @@ pytestmark = pytest.mark.integration
 
 
 def _verifier() -> lkapi.TokenVerifier:
-    # The harness builds its settings without .env, so tokens are signed with the defaults.
-    f = Settings.model_fields
-    return lkapi.TokenVerifier(
-        f["livekit_api_key"].default, f["livekit_api_secret"].default.get_secret_value()
-    )
+    return lkapi.TokenVerifier(LIVEKIT_KEY, LIVEKIT_SECRET)
 
 
 async def agent_with_version(h: Harness, version: bool = True) -> tuple[dict[str, str], str]:

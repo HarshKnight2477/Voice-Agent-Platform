@@ -50,6 +50,8 @@ def main() -> None:
         "POSTGRES_DB": "voice_platform",
         "APP_DB_PASSWORD": secret(),
         "REDIS_PASSWORD": secret(),
+        "BACKUP_PASSPHRASE": secret(),
+        "OPERATOR_EMAIL": "operator@localhost",
         "EMAIL_PROVIDER": "smtp",
         "SMTP_HOST": HOST,
         "SMTP_PORT": "2525",

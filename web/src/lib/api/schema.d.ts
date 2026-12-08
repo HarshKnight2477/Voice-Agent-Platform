@@ -1592,6 +1592,11 @@ export interface components {
              * @description What the call cost in provider charges. Only for roles that can view costs, and only when the platform shows costs to businesses.
              */
             cost_usd: number | null;
+            /**
+             * Details Deleted At
+             * @description When the conversation, recording and caller's number were deleted, because the call is older than the business keeps them
+             */
+            details_deleted_at: string | null;
             /** Input Tokens */
             input_tokens: number;
             /** Output Tokens */
@@ -1734,6 +1739,11 @@ export interface components {
              * @description What the call cost in provider charges. Only for roles that can view costs, and only when the platform shows costs to businesses.
              */
             cost_usd: number | null;
+            /**
+             * Details Deleted At
+             * @description When the conversation, recording and caller's number were deleted, because the call is older than the business keeps them
+             */
+            details_deleted_at: string | null;
         };
         /** CarrierCreate */
         CarrierCreate: {

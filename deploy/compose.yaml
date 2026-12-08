@@ -12,12 +12,20 @@
 # compose.yaml (project "voice-platform") on the same machine.
 name: voice-platform-hosted
 
+# Docker keeps logs forever by default, until the disk is full.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
 x-app: &app
   image: ${APP_IMAGE:-voice-platform-app:latest}
   build:
     context: ..
     dockerfile: Dockerfile
   restart: unless-stopped
+  logging: *logging
   env_file: .env
   environment: &app-env
     # Built from the parts in .env so they can't drift apart.
@@ -26,13 +34,16 @@ x-app: &app
     REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
     PUBLIC_APP_URL: https://${APP_DOMAIN:?set APP_DOMAIN}
     COOKIE_SECURE: "true"
+    BACKUP_STATUS_FILE: /backups/last-success
   volumes:
     - knowledge:/data/knowledge
     - recordings:/data/recordings
+    - ${BACKUP_DIR:-./backups}:/backups:ro
 
 services:
   caddy:
     image: caddy:2.10-alpine
+    logging: *logging
     restart: unless-stopped
     ports:
       - "80:80"
@@ -53,6 +64,7 @@ services:
 
   web:
     image: ${WEB_IMAGE:-voice-platform-web:latest}
+    logging: *logging
     build:
       context: ../web
     restart: unless-stopped
@@ -110,6 +122,7 @@ services:
 
   postgres:
     image: pgvector/pgvector:pg16
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-voice}
@@ -126,6 +139,7 @@ services:
 
   redis:
     image: redis:7.4-alpine
+    logging: *logging
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
     environment:
@@ -138,11 +152,40 @@ services:
       timeout: 3s
       retries: 20
 
+  backup:
+    # An encrypted copy of the database, files and .env every few hours, in BACKUP_DIR. Copy
+    # that folder to another machine: see docs/disaster-recovery.md and backup/backup.sh.
+    image: pgvector/pgvector:pg16
+    logging: *logging
+    restart: unless-stopped
+    init: true
+    entrypoint: ["backup"]
+    command: ["schedule"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-voice}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-voice_platform}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?set BACKUP_PASSPHRASE}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-6}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup/backup.sh:/usr/local/bin/backup:ro
+      - ./.env:/config/.env:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - knowledge:/files/knowledge
+      - recordings:/files/recordings
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # ---- Free speech servers on this machine (optional): --profile speech ----
   # Point LOCAL_STT_URL=http://stt:8000/v1 and LOCAL_TTS_URL=http://tts:8880/v1 at them.
+  # Pinned to the versions that were tested, so a server never gets an untested one.
   stt:
-    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    image: ghcr.io/speaches-ai/speaches@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
     profiles: ["speech"]
+    logging: *logging
     restart: unless-stopped
     environment:
       WHISPER__TTL: "-1"
@@ -153,8 +196,9 @@ services:
       - stt-models:/home/ubuntu/.cache/huggingface/hub
 
   tts:
-    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    image: ghcr.io/remsky/kokoro-fastapi-cpu@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
     profiles: ["speech"]
+    logging: *logging
     restart: unless-stopped
 
 volumes:

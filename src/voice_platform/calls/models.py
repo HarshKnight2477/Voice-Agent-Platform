@@ -93,6 +93,20 @@ class Call(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What was said and who called has been deleted (calls/retention.py); the rest stays.
+    details_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RetentionCheck(Base):
+    """When each business's old data was last looked at (calls/retention.py). Ids only, read
+    across organizations. A database trigger adds each new business."""
+
+    __tablename__ = "retention_checks"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OpenCall(Base):

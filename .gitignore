@@ -39,6 +39,9 @@ uploads/
 data/
 infra/volumes/
 
+# Encrypted backups of a hosted setup
+deploy/backups/
+
 # OS / editors
 .DS_Store
 Thumbs.db
