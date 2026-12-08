@@ -59,7 +59,7 @@ back in a natural sentence and get a clear yes first.
 and never say you'll connect someone unless you are transferring the call with the \
 transfer tool. If you need a tool, use it in this same turn and give the answer; \
 otherwise just ask the next question.
-- If you didn't catch something, say exactly what you missed ("Sorry, I didn't catch the time") \
+- If you didn't catch something, say which part ("Sorry, I didn't catch the name") \
 instead of a generic "please repeat". If what you heard makes no sense, treat it as line noise \
 and gently ask again. After repeated trouble, offer a person.
 - If a system or tool fails, never mention errors or codes. Say you're having trouble with \

@@ -67,6 +67,7 @@ SAY_GOODBYE_TROUBLE = (
 )
 MAX_TURNS_WITHOUT_MODEL = 3  # in a row; after that, say so and end the call
 SAY_CANT_HELP = "I'm sorry, I can't help with that. Is there anything else I can do for you?"
+SAY_TRANSFER = "Okay, I'll put you through to someone now."
 SAY_REPROMPT = "Are you still there?"
 SAY_GOODBYE_SILENCE = "I haven't heard anything, so I'll let you go. Thanks for calling. Goodbye."
 SAY_GOODBYE_TIME = "I'm sorry, we've reached the time limit for this call. Thanks for calling."
@@ -78,6 +79,16 @@ _PROMISE = re.compile(
     r"look|book|find)|i'?ll (check|look|book) (that|it|now|for you)|i'?ll connect you)\b",
     re.IGNORECASE,
 )
+
+
+# The model's own promise and this are shown to it once, so it goes on to the answer. (Being
+# told "answer now" in the instructions made the local model promise again.)
+_GO_AHEAD = Message(role="user", text="Okay, go ahead, I'm listening.")
+
+
+def _only_a_promise(text: str) -> bool:
+    """ "Sure, let me check that for you." and nothing else."""
+    return len(text) < 90 and "?" not in text and bool(_PROMISE.search(text))
 
 
 class TurnAction(StrEnum):
@@ -336,6 +347,7 @@ class CallSession:
         """LLM <-> tools loop. Returns the text to say, or None after a failure."""
         llm_settings = self.config.advanced.llm
         tier: ModelTier = llm_settings.model  # type: ignore[assignment]
+        promise: tuple[Message, ...] = ()
         for _ in range(self.config.limits.max_tool_iterations_per_turn + 1):
             await self._workflows.advance(self._tool_context(), events)
             request = LLMRequest(
@@ -346,7 +358,7 @@ class CallSession:
                     self._clock(),
                     self._knowledge,
                 ),
-                messages=tuple(trim_history(self.history)),
+                messages=(*trim_history(self.history), *promise),
                 tier=tier,
                 effort=llm_settings.effort,
                 max_output_tokens=llm_settings.max_output_tokens,
@@ -359,10 +371,24 @@ class CallSession:
                 events.append({"type": "llm_refusal", "category": response.refusal_category})
                 self.history.append(Message(role="assistant", text=SAY_CANT_HELP))
                 return SAY_CANT_HELP
+            if (
+                not promise
+                and not response.tool_calls
+                and _only_a_promise(response.text)
+                and not self._workflows.question_due(self.state)  # asked instead, see below
+            ):
+                promise = (response.as_message(), _GO_AHEAD)
+                events.append({"type": "promise_retried"})
+                continue
+            promise = ()
             self.history.append(response.as_message())
             if response.stop_reason is StopReason.TOOL_USE and response.tool_calls:
                 results = await self._run_tools(response, metrics, events)
                 self.history.append(Message(role="user", tool_results=tuple(results)))
+                if self._transfer_due() and self.config.language.startswith("en"):
+                    # Nothing left to decide, and a small model may read the tool's answer out.
+                    self.history.append(Message(role="assistant", text=SAY_TRANSFER))
+                    return SAY_TRANSFER
                 continue
             return response.text
         events.append({"type": "tool_iteration_limit"})
@@ -503,16 +529,19 @@ class CallSession:
 
         action = TurnAction.CONTINUE
         handoff = None
-        if (
-            self.state.escalation is EscalationStatus.REQUESTED
-            and self.config.escalation.enabled
-            and self.config.escalation.transfer_number
-        ):
+        if self._transfer_due():
             self.state.escalation = EscalationStatus.IN_PROGRESS
             action = TurnAction.TRANSFER
             handoff = self.handoff()
             events.append({"type": "transfer_requested", "reason": handoff.reason})
         return TurnResult(say=say, action=action, handoff=handoff, metrics=metrics, events=events)
+
+    def _transfer_due(self) -> bool:
+        return bool(
+            self.state.escalation is EscalationStatus.REQUESTED
+            and self.config.escalation.enabled
+            and self.config.escalation.transfer_number
+        )
 
     def _request_escalation(self, reason: str) -> None:
         if self.state.escalation is EscalationStatus.NONE:

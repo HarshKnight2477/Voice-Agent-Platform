@@ -148,4 +148,7 @@ def test_speech_to_text_repetition_loops_are_collapsed() -> None:
     assert clean_transcript(loop) == "I'm going to make a reservation."
     # Ordinary speech, including a word said twice, is left alone.
     assert clean_transcript("Yes yes, table for two please") == "Yes yes, table for two please"
+    # A spoken "two" in a phone number, written as "to".
+    assert clean_transcript("It's 9876. 543 to one zero.") == "It's 9876. 543 two one zero."
+    assert clean_transcript("Are you open 10 to 2?") == "Are you open 10 to 2?"
     assert clean_transcript("no, no. I said four") == "no, no. I said four"

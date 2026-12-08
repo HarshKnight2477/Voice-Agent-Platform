@@ -201,10 +201,10 @@ async def test_hesitant_reply_does_not_confirm() -> None:
 
 
 async def test_unavailable_model_falls_back_to_lighter_tier() -> None:
-    s, llm, _, _ = session([LLMUnavailableError("overloaded"), text("Sure, one moment.")])
+    s, llm, _, _ = session([LLMUnavailableError("overloaded"), text("Happy to help.")])
     s.greeting()
     r = await s.handle_user_turn("Hello")
-    assert r.say == "Sure, one moment."
+    assert r.say == "Happy to help."
     assert [req.tier for req in llm.requests] == ["balanced", "fast"]
 
 
@@ -235,6 +235,22 @@ async def test_tool_iteration_limit_stops_loops() -> None:
     r = await s.handle_user_turn("hours?")
     assert len(llm.requests) == 3  # initial + 2 tool rounds, then stop
     assert r.say.startswith(SAY_TROUBLE)
+
+
+async def test_a_promise_to_check_is_followed_by_the_answer() -> None:
+    s, llm, _, _ = session([text("Sure! Let me check that for you."), text("We open at ten.")])
+    s.greeting()
+    r = await s.handle_user_turn("When do you open on Sunday?")
+    assert r.say == "We open at ten."
+    assert "go ahead" in (llm.requests[1].messages[-1].text or "")
+    assert [m.role for m in s.history] == ["user", "assistant"]  # the promise was never said
+
+
+async def test_a_second_promise_is_said_rather_than_asked_for_again() -> None:
+    s, llm, _, _ = session([text("Let me check."), text("Let me check that.")])
+    s.greeting()
+    assert (await s.handle_user_turn("When do you open?")).say == "Let me check that."
+    assert len(llm.requests) == 2
 
 
 async def test_refused_tool_does_not_crash_the_turn() -> None:
@@ -301,7 +317,13 @@ async def test_call_time_limit_ends_politely() -> None:
     ("raw", "spoken"),
     [
         ("**Sure!** We open at *11*.", "Sure! We open at 11."),
-        ("Options:\n- Monday\n- Tuesday", "Options: Monday Tuesday"),
+        ("Options:\n- Monday\n- Tuesday", "Options: Monday. Tuesday"),
+        (
+            "Monday: 08:00-20:00\nSunday: 10:00 - 14:30",
+            "Monday: 8 AM to 8 PM. Sunday: 10 AM to 2:30 PM",
+        ),
+        ("See you at 7:30 PM.", "See you at 7:30 PM."),
+        ("Our hours in Asia/Kolkata are below.", "Our hours are below."),
         ("See https://example.com/menu for more.", "See the link on our website for more."),
         ("<b>Hi</b> there", "Hi there"),
     ],

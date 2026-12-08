@@ -40,7 +40,7 @@ uv run python scripts/browser_test_call.py --business "Joe's Diner"       # term
 ```
 
 Press **Start call**, allow the microphone, and talk. The transcript prints in terminal 3 when you hang up.
-`uv run python scripts/e2e_voice_call.py` runs the same call automatically with a simulated caller.
+`uv run python scripts/e2e_voice_call.py` runs the same call automatically with a simulated caller. `uv run python scripts/voice_test.py` tries 20 difficult situations (interruptions, noise, silence).
 
 ## Connect a phone number (bring your own carrier)
 

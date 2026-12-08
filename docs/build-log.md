@@ -673,3 +673,49 @@ questions). "Reply" is from the end of the question to the agent's first sound.
 - In the phone recheck the local model read part of an internal instruction aloud before a
   transfer ("Approved, the caller is put through..."). To be fixed in 8.5, voice testing.
 - Tests: backend 491 passed (1 skipped), web 10 passed.
+
+## Phase 8.5 — Voice testing
+`scripts/voice_test.py` makes real calls with a simulated caller in 20 situations: interrupting,
+"uh-huh", coughing, pausing mid-sentence, reading out a number, silence, street noise, people in
+the room, speakerphone, a narrow phone line, a soft voice. It checks what the caller hears and
+the call record. Before this step at most 11 of 20 passed; on the final code, 40 of 40 (each
+situation twice).
+
+**Fixed**
+- **The agent kept talking over the caller.** It now pauses as soon as the caller speaks, then
+  decides from the words: stop, or carry on after "uh-huh", a cough or its own echo
+  (`voice/listening.py`).
+- **A question asked during the greeting was lost.** It is answered after the greeting.
+- **Cutting in too early.** After "my number is..." or an incomplete phone number, it waits.
+- **People talking in the room** counted as a caller who never stops, so the agent never
+  answered. They are now turned down (`voice/background.py`), only once they are noticed. An
+  earlier version of this mistook steady talkers for the room and ignored their question; the
+  rule was changed and checked on 240 mixes of synthetic voices and noise.
+- **Speakerphone.** The agent no longer answers its own voice.
+- **Internal text read aloud before a transfer** (noted in 8.4). The sentence is now fixed.
+- **"Let me check that" and then nothing.** The model is asked to go on, and only the answer
+  is spoken.
+- Opening hours are spoken as "8 AM to 8 PM", without list marks or time zone names.
+
+**Measured on this PC** (local speech and model, one call at a time, medians)
+
+| | |
+|---|---|
+| Caller interrupts → agent stops | 0.6 s |
+| Caller finishes → agent answers | 4.3 s (slowest 5.7 s) |
+| of which end of turn and speech-to-text / model / text-to-speech | 1.8 / 1.0 / 1.4 s |
+| Call answered → greeting | 1.9 s |
+| Silence | asks after 10 s, again 11 s later, then goodbye and hangs up |
+
+**Limits that remain**
+- 4.3 s is slow for a phone call. Most of it is the free speech services on this PC. Online
+  speech should be faster, but that is not measured yet.
+- The local speech-to-text sometimes mishears a digit in a phone number (earlier runs: 9876
+  heard as 986).
+- After "uh-huh" or "okay" the agent may pause for 3 to 4 s before it carries on.
+- A single voice near the caller, such as a TV, is not recognised as background. In very loud
+  street noise a caller who talks for more than about 5 s without a break can still be taken
+  for background.
+- The word rules are English only.
+- Voices and noise are synthetic. Real people and a real carrier still have to be tried.
+- Tests: backend 521 passed (1 skipped), web 10 passed.

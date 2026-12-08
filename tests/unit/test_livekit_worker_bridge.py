@@ -10,7 +10,7 @@ from livekit.agents import llm
 from voice_platform.agents.config_schema import AgentConfig
 from voice_platform.providers.llm.scripted import ScriptedLLMProvider
 from voice_platform.runtime.llm import LLMResponse, StopReason, ToolCall
-from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAction
+from voice_platform.runtime.session import SAY_TRANSFER, CallSession, SessionIdentity, TurnAction
 from voice_platform.tools.builtin import BUILTIN_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
@@ -124,11 +124,12 @@ async def test_transfer_decision_is_handed_to_the_worker() -> None:
                 stop_reason=StopReason.TOOL_USE,
                 tool_calls=(ToolCall("t", "transfer_to_human", {"reason": "asked"}),),
             ),
-            LLMResponse(text="Connecting you now.", stop_reason=StopReason.END),
+            # Not used: a small model has read the tool's answer out to the caller here.
+            LLMResponse(text="Approved. The caller is put through.", stop_reason=StopReason.END),
         ],
         transfer_number="+14155550123",
     )
     out = await collect(agent, ctx_with("Put me through to a person"))
-    assert out == ["Connecting you now."]
+    assert out == [SAY_TRANSFER]
     assert agent.pending_action is not None
     assert agent.pending_action.action is TurnAction.TRANSFER
