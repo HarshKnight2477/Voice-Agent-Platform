@@ -1,11 +1,12 @@
-"""HTTP hardening middleware: security headers and an API-wide rate limit.
+"""HTTP hardening middleware: security headers, an API-wide rate limit and a size limit.
 
-Both are pure ASGI middleware (no BaseHTTPMiddleware), so streaming responses are unaffected.
+All are pure ASGI middleware (no BaseHTTPMiddleware), so streaming responses are unaffected.
 """
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -56,24 +57,47 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_wrapper)
 
 
+def client_network(address: str | None) -> str:
+    """Who to count requests for. One IPv6 connection gets at least a /64, so counting single
+    IPv6 addresses would let anybody start again with a new one."""
+    try:
+        ip = ipaddress.ip_address(address or "")
+    except ValueError:
+        return address or "unknown"
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is None:
+            return str(ipaddress.ip_network((ip, 64), strict=False))
+        ip = ip.ipv4_mapped
+    return str(ip)
+
+
 class RateLimitMiddleware:
-    """Per-client request budget for /api/*. The client is the session (hashed cookie) when
-    signed in, otherwise the IP address. Uses app.state.rate_limiter; fails open if unavailable."""
+    """Request budget for /api/*: per address, and per session (hashed cookie). Always per
+    address too, because anybody can send a new made-up cookie with every request. An address
+    gets more than a session, since a whole office can share one. Uses app.state.rate_limiter;
+    fails open if unavailable."""
+
+    PER_ADDRESS = 5  # times the budget of one session
 
     def __init__(self, app: ASGIApp, *, per_minute: int, cookie_name: str) -> None:
         self.app = app
         self.per_minute = per_minute
         self.cookie_name = cookie_name.encode()
 
-    def _client_key(self, scope: Scope) -> str:
+    def _budgets(self, scope: Scope) -> list[tuple[str, int]]:
+        client = scope.get("client")
+        address = f"ip:{client_network(client[0] if client else None)}"
         for name, value in scope.get("headers", []):
             if name == b"cookie":
                 for part in value.split(b";"):
                     k, _, v = part.strip().partition(b"=")
                     if k == self.cookie_name and v:
-                        return f"s:{hashlib.sha256(v).hexdigest()[:32]}"
-        client = scope.get("client")
-        return f"ip:{client[0] if client else 'unknown'}"
+                        session = f"s:{hashlib.sha256(v).hexdigest()[:32]}"
+                        return [
+                            (address, self.per_minute * self.PER_ADDRESS),
+                            (session, self.per_minute),
+                        ]
+        return [(address, self.per_minute * self.PER_ADDRESS), (f"{address}:out", self.per_minute)]
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not scope["path"].startswith("/api/"):
@@ -83,37 +107,108 @@ class RateLimitMiddleware:
         limiter = getattr(app.state, "rate_limiter", None) if app is not None else None
         if limiter is not None:
             try:
-                allowed = await limiter.hit(
-                    f"api:{self._client_key(scope)}", limit=self.per_minute, window_seconds=60
-                )
+                allowed = True
+                for key, limit in self._budgets(scope):
+                    if not await limiter.hit(f"api:{key}", limit=limit, window_seconds=60):
+                        allowed = False
+                        break
             except Exception as exc:
                 log.error("rate_limit.unavailable", error=type(exc).__name__)
                 allowed = True
             if not allowed:
-                await self._reject(scope, send)
+                await _refuse(
+                    scope,
+                    send,
+                    429,
+                    "rate_limited",
+                    "Too many requests. Please slow down.",
+                    (b"retry-after", b"60"),
+                )
                 return
         await self.app(scope, receive, send)
 
-    @staticmethod
-    async def _reject(scope: Scope, send: Send) -> None:
-        body = json.dumps(
-            {
-                "type": "https://errors.voice-platform.dev/rate_limited",
-                "title": "Too many requests. Please slow down.",
-                "status": 429,
-                "code": "rate_limited",
-                "request_id": scope.get("state", {}).get("request_id"),
-            }
-        ).encode()
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 429,
-                "headers": [
-                    (b"content-type", b"application/problem+json"),
-                    (b"retry-after", b"60"),
-                    (b"content-length", str(len(body)).encode()),
-                ],
-            }
-        )
-        await send({"type": "http.response.body", "body": body})
+
+class _TooLargeError(Exception):
+    pass
+
+
+class BodyLimitMiddleware:
+    """Refuses request bodies that are too large, while they arrive. The framework reads a body
+    completely, even before it checks who is asking: without a limit, one anonymous request
+    could fill the memory or the disk."""
+
+    def __init__(self, app: ASGIApp, *, max_bytes: int, max_upload_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+        self.max_upload_bytes = max_upload_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope.get("headers", []))
+        upload = headers.get(b"content-type", b"").startswith(b"multipart/form-data")
+        limit = self.max_upload_bytes if upload else self.max_bytes
+        received = 0
+        refused = answered = False
+
+        async def limited_receive() -> Message:
+            nonlocal received, refused
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    refused = True
+                    raise _TooLargeError
+            return message
+
+        async def limited_send(message: Message) -> None:
+            nonlocal answered
+            if refused and not answered:
+                return  # the app's own idea of what went wrong
+            answered = True
+            await send(message)
+
+        declared = headers.get(b"content-length", b"0")
+        if declared.isdigit() and int(declared) > limit:
+            refused = True
+        else:
+            try:
+                await self.app(scope, limited_receive, limited_send)
+            except _TooLargeError:
+                pass
+        if refused and not answered:
+            await _refuse(
+                scope,
+                send,
+                413,
+                "too_large",
+                "That is too large.",
+                (b"connection", b"close"),
+            )
+
+
+async def _refuse(
+    scope: Scope, send: Send, status: int, code: str, title: str, header: tuple[bytes, bytes]
+) -> None:
+    body = json.dumps(
+        {
+            "type": f"https://errors.voice-platform.dev/{code}",
+            "title": title,
+            "status": status,
+            "code": code,
+            "request_id": scope.get("state", {}).get("request_id"),
+        }
+    ).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/problem+json"),
+                header,
+                (b"content-length", str(len(body)).encode()),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})

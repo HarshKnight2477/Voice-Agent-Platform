@@ -751,3 +751,59 @@ Python one had never run there; run here, both find nothing.
 - The drill ran on this PC with a small database, not on a rented server.
 - The GitHub fix was checked in a copy of its setup on this PC (Windows). The next push confirms it.
 - Tests: backend 531 passed (1 skipped), web 13 passed.
+
+## Phase 9.1 — Online AI, closed sign-up, security round and load
+The first step towards a hosted server that uses paid AI services instead of a graphics card.
+
+**Built**
+- **Online speech, AI model and document search** (`connections/`, `providers/speech/online.py`,
+  `providers/llm/openai_compatible.py`, `providers/embeddings/online.py`). Sarvam, Deepgram,
+  OpenAI, Gemini, Groq, Anthropic, and any service that copies OpenAI's API.
+- **"AI services" page** for whoever runs the platform (`OPERATOR_EMAIL`, once confirmed): paste
+  a key, test it, use it for calls. A key goes in and never comes out; prices are required so the
+  monthly budgets work. Every change is listed on the page and emailed to the operator.
+- **Sign-up**: closed when hosted, or a list of allowed addresses, or open. People a business
+  invites can always join. Nothing that costs money works before the email is confirmed.
+- **Calls at once over all businesses** (`CALLS_AT_ONCE_TOTAL`, or on the page).
+
+**Security round: what was found and fixed**
+1. Requests of any size were read in full, even before sign-in: now 2 MB (uploads: their limit + 1 MB), and Caddy stops at 50 MB.
+2. The request limit could be avoided with a new made-up cookie each time, or new IPv6 addresses: now also per address (IPv6 per /64).
+3. Password hashing blocked the API: now on its own threads, outside database transactions.
+4. Uploaded files were read inside the API: now in a process of their own with 60 s and 1 GB, without secrets. A .docx that unpacks to over 100 MB is refused.
+5. Agent tests, trying answers and voice samples cost money but didn't count towards the month: now they do (`other_costs`, migration 0017).
+6. Password reset showed by its timing whether an account exists: the email now goes out afterwards.
+7. No limit on documents or on costly requests: 500 documents and 500 MB per business; per hour 120 documents, 300 searches, 120 answer tries, 30 test runs.
+8. The API and worker had the database owner's password and the backup passphrase: now only the migrate and backup services do. Containers run without extra rights, read-only, with memory limits; the database and Redis are on a network Caddy and the dashboard can't reach.
+9. The dashboard had no Content-Security-Policy: now only scripts with a new nonce per page run, and pages connect only to this site and LiveKit.
+10. Whoever got into the operator's account could send callers' voices to their own server: changes need a sign-in from the last 12 hours and are emailed to the operator.
+11. The voice detector (onnxruntime) reported its use to Microsoft: switched off in the image.
+
+**Tried against a hosted copy on this PC** (`scripts/security_check.py`, 39 of 39): headers and
+nonces, nothing internal reachable, large and endless requests, slow visitors cut off after 10 s,
+sign-up closed for strangers, customers kept off the operator's page, another business's data,
+request forgery, a 1 MB file that unpacks to 1 GB, password guessing with faked addresses, made-up
+cookies, and what somebody inside the API, worker or dashboard container could reach. The browser
+tests (7) and a real browser test call passed with the new locks; the backup drill again 24 of 24.
+
+**Load, measured on this PC** (Linux worker, stand-ins for the online services at a fixed speed)
+
+| | Result |
+|---|---|
+| 4 / 12 / 20 callers at once, online route | all finished; reply median 2.3 / 2.4 / 3.0 s |
+| 12 callers, service allows 2 requests at once | before: 9 of 12 finished. Now 24 of 24 (two rounds), with 89 refusals asked again |
+| Platform limit 8, 14 callers, two workers | 8 finished, 6 turned away as "lines busy"; calls shared 5 and 3 |
+| Dashboard, 10 requests at a time | median 0.37 s, as fast as before these changes (both measured today) |
+| 40 wrong passwords at once | other requests meanwhile median 0.11 s |
+
+**Fixed along the way**: a service that said "too many requests" lost the caller after one quick
+retry. Speech and the model are now asked again for up to about 3 s.
+
+**Limits that remain**
+- None of the real online services has been tried with a real key yet. Each needs one test on the
+  page after its key is pasted, then a real call.
+- Two-step sign-in is the real protection for the operator's account.
+- The dashboard served 27 requests a second here, against 110 in 8.4. Today's run before these
+  changes gave the same 27, so it is this PC now, not the code. Measure on the server.
+- Over IPv6 through Docker all visitors may look like one address: the server gets only an A record.
+- Tests: backend 598 passed (1 skipped), web 22 passed.

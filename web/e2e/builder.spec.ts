@@ -1,13 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, newBusiness, test } from "./account";
 
 test("a new business creates, sets up and publishes an agent", async ({ page }) => {
-  const email = `e2e-${Date.now()}@example.com`;
-  await page.goto("/sign-up");
-  await page.getByLabel("Your name").fill("E2E Owner");
-  await page.getByLabel("Business name").fill("Glow Salon");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("a-long-e2e-password-1");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await newBusiness(page, "E2E Owner", "Glow Salon");
 
   // A new business goes straight to picking a template.
   await expect(page.getByRole("heading", { name: "What kind of business is it for?" })).toBeVisible();

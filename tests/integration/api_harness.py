@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.api.main import build_routes, install_middleware
+from voice_platform.connections.service import LiveServices
 from voice_platform.identity.email import AccountEmail
 from voice_platform.knowledge.retrieval import KnowledgeRetriever
 from voice_platform.providers.embeddings.hashing import HashingEmbeddingProvider
@@ -22,6 +23,7 @@ from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.shared.config import Environment, Settings, get_settings
 from voice_platform.shared.crypto import generate_key
 from voice_platform.telephony.ports import TelephonyProvider
+from voice_platform.usage.spending import Spending
 
 PASSWORD = "a-long-test-password-1"
 TEST_MASTER_KEY = generate_key()
@@ -92,6 +94,9 @@ async def make_harness(
         app_sessions, HashingEmbeddingProvider(), min_similarity=0.15
     )
     app.state.llm_provider = llm
+    app.state.services = LiveServices(app_sessions, settings)
+    app.state.services.CHECK_EVERY = -1.0  # always look
+    app.state.spending = Spending(app_sessions, app.state.services, settings)
     app.dependency_overrides[get_settings] = lambda: settings
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield Harness(client, mailer, limiter, app_sessions)

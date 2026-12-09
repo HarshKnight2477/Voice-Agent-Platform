@@ -51,8 +51,8 @@ async def _open(s: AsyncSession, call: Call, defaults: Limits) -> None:
     if not await line_free(s, call.organization_id, limits):
         raise CallSetupError(
             "lines_busy",
-            f"All your lines are in use ({limits.calls_at_once} calls at the same time). "
-            "Try again when a call ends.",
+            f"All lines are in use (you can have {limits.calls_at_once} calls at the same "
+            "time). Try again when a call ends.",
             409,
         )
     s.add(call)

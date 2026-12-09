@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, newBusiness, test } from "./account";
 
 // A real browser call to a local agent: fake microphone, real LiveKit room, real agent.
 // Needs the agent worker and voice services running (see README).
@@ -9,13 +9,7 @@ test.use({
 
 test("a test call connects and shows the agent's greeting as captions", async ({ page }) => {
   test.setTimeout(120_000);
-  const email = `e2e-call-${Date.now()}@example.com`;
-  await page.goto("/sign-up");
-  await page.getByLabel("Your name").fill("Call Tester");
-  await page.getByLabel("Business name").fill("Chai Point");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("a-long-e2e-password-1");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await newBusiness(page, "Call Tester", "Chai Point");
 
   // Sign-up lands on the template picker.
   await page.getByText("Restaurant Receptionist").click();

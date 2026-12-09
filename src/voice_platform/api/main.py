@@ -25,6 +25,7 @@ from voice_platform.api import (
     knowledge,
     members,
     organizations,
+    platform,
     telephony,
     tools,
     usage,
@@ -34,24 +35,28 @@ from voice_platform.api.dependencies import CSRF_HEADER, SESSION_COOKIE
 from voice_platform.api.errors import install_error_handlers
 from voice_platform.calls.cleanup import run_cleanup
 from voice_platform.calls.retention import run_retention
+from voice_platform.connections.live import LiveEmbedder, LiveLLM, LiveRetriever
+from voice_platform.connections.service import LiveServices
 from voice_platform.identity.email import build_email_sender
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
 from voice_platform.infrastructure.health import LiveDependencyChecker
 from voice_platform.infrastructure.redis import create_redis
 from voice_platform.knowledge.processor import run_worker
-from voice_platform.knowledge.retrieval import KnowledgeRetriever
 from voice_platform.operations import run_watch
-from voice_platform.providers.embeddings.factory import build_embedding_provider
-from voice_platform.providers.llm.factory import build_llm_provider
 from voice_platform.providers.storage.local import LocalFileStore
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.shared.config import Environment, Settings, get_settings
-from voice_platform.shared.http_security import RateLimitMiddleware, SecurityHeadersMiddleware
+from voice_platform.shared.http_security import (
+    BodyLimitMiddleware,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
 from voice_platform.shared.logging import configure_logging, get_logger
 from voice_platform.shared.rate_limit import RedisRateLimiter
 from voice_platform.shared.request_context import REQUEST_ID_HEADER, RequestContextMiddleware
 from voice_platform.usage.alerts import run_usage_alerts
 from voice_platform.usage.limits import Limits
+from voice_platform.usage.spending import Spending
 
 log = get_logger(__name__)
 
@@ -73,10 +78,16 @@ def build_routes(app: FastAPI) -> None:
     app.include_router(integrations.router)
     app.include_router(tools.router)
     app.include_router(usage.router)
+    app.include_router(platform.router)
 
 
 def install_middleware(app: FastAPI, settings: Settings) -> None:
-    """Outermost first in effect: request id -> security headers -> CORS -> rate limit."""
+    """In effect: request id -> security headers -> CORS -> rate limit -> size limit."""
+    app.add_middleware(
+        BodyLimitMiddleware,
+        max_bytes=2 * 1024**2,
+        max_upload_bytes=(settings.knowledge_max_upload_mb + 1) * 1024**2,
+    )
     app.add_middleware(
         RateLimitMiddleware,
         per_minute=settings.api_rate_limit_per_minute,
@@ -112,15 +123,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.email_sender = build_email_sender(settings)
         app.state.telephony = LiveKitProvider(settings)
         app.state.knowledge_store = LocalFileStore(settings.knowledge_dir)
-        embedder = build_embedding_provider(settings)
-        app.state.knowledge_retriever = KnowledgeRetriever(
-            app.state.sessionmaker, embedder, min_similarity=settings.effective_min_similarity
-        )
-        app.state.llm_provider = build_llm_provider(settings)
+        services = app.state.services = LiveServices(app.state.sessionmaker, settings)
+        app.state.knowledge_retriever = LiveRetriever(app.state.sessionmaker, services, settings)
+        app.state.llm_provider = LiveLLM(services, settings)
+        app.state.spending = Spending(app.state.sessionmaker, services, settings)
         stop = asyncio.Event()
         worker = (
             asyncio.create_task(
-                run_worker(app.state.sessionmaker, app.state.knowledge_store, embedder, stop)
+                run_worker(
+                    app.state.sessionmaker,
+                    app.state.knowledge_store,
+                    LiveEmbedder(services, settings),
+                    stop,
+                )
             )
             if settings.knowledge_worker_in_api
             else None
@@ -132,6 +147,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.llm_provider,
                     app.state.knowledge_retriever,
                     stop,
+                    spending=app.state.spending,
                 )
             )
             if settings.agent_tests_worker_in_api
@@ -153,7 +169,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             run_retention(app.state.sessionmaker, settings.recordings_dir, stop)
         )
         watch = (
-            asyncio.create_task(run_watch(settings, app.state.email_sender, stop))
+            asyncio.create_task(
+                run_watch(settings, app.state.email_sender, stop, app.state.sessionmaker)
+            )
             if settings.operator_email
             else None
         )

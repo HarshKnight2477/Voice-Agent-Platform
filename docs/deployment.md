@@ -28,7 +28,12 @@ to the API and everything else to the dashboard, so the browser only ever sees o
 2. `cp deploy/.env.example deploy/.env` and fill in every value (secrets as hex).
 3. `cd deploy && docker compose up -d --build`. Migrations run first; the API and worker
    start only after they succeed.
-4. Optional: `docker compose --profile speech up -d` to run the free speech servers here too.
+4. Sign up with `OPERATOR_EMAIL` and confirm it. Open **AI services**: paste a key for each of
+   listening, speaking, thinking and document search, test it and use it. Calls work once the
+   first three are connected. Who may sign up and calls at once over all businesses are set
+   there too (closed by default).
+5. Optional, instead of online services: `docker compose --profile speech up -d` runs the free
+   speech servers here (slow on an ordinary server).
 
 **LiveKit (calls and media).** Use LiveKit Cloud (simplest; pick the region nearest your
 callers) or your own LiveKit server on a separate machine, set up with LiveKit's generator
@@ -75,7 +80,13 @@ a bill:
 | `MONTHLY_MINUTES_PER_BUSINESS`, `MONTHLY_BUDGET_USD_PER_BUSINESS` | Outgoing calls, test calls and agent tests stop until next month. Incoming calls are still answered and no live call is cut off. Owners and admins get an email at 80% and 100% |
 
 To see or change one business's limits (`default` goes back to the setting):
-`python -m voice_platform.cli set-limits BUSINESS_ID --calls-at-once 20 --monthly-minutes 5000`
+`docker compose run --rm migrate python -m voice_platform.cli set-limits BUSINESS_ID --calls-at-once 20 --monthly-minutes 5000`
+(the cli commands need the database owner, which only the `migrate` service knows).
+
+**Over all businesses**, `CALLS_AT_ONCE_TOTAL` (or the AI services page): callers over it hear
+"lines busy". Keep it below what the workers and your AI services' plans allow, because that
+message needs a free worker too. A service that says "too many requests" is asked again for up
+to about 3 s before the caller hears an apology.
 
 **Measuring.** Test on the server you will use; numbers from a PC don't carry over. Locally:
 start the API with the settings listed in `scripts/load_test.py`, build the image and run the
@@ -100,6 +111,8 @@ Outside `local`/`test` the API and worker refuse to start unless:
 - account emails go through SMTP (`EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_FROM`), and `OPERATOR_EMAIL` is set;
 - `ANTHROPIC_API_KEY` is set when `LLM_PROVIDER=anthropic`;
 - knowledge search uses a real embedding model (not the `hashing` test stand-in).
+Only an A record for the domain, no AAAA: through Docker, IPv6 visitors may all look like one
+address and share its request limits.
 Interactive API docs (`/docs`, `/openapi.json`) are off in production.
 
 ## CI (`.github/workflows/ci.yml`)

@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import PurePath
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from voice_platform.knowledge.models import (
@@ -95,6 +95,8 @@ async def add_document(
     content_type: str | None = None,
     source_url: str | None = None,
     max_bytes: int,
+    max_documents: int,
+    max_total_bytes: int,
 ) -> KnowledgeDocument:
     await get_knowledge_base(s, kb_id)
     if not data:
@@ -119,6 +121,21 @@ async def add_document(
     )
     if duplicate is not None:
         raise KnowledgeError("duplicate", "This document is already in the knowledge base.", 409)
+
+    count, total = (
+        await s.execute(
+            select(func.count(), func.coalesce(func.sum(KnowledgeDocument.size_bytes), 0)).where(
+                KnowledgeDocument.deleted_at.is_(None)  # row-level security: this business's
+            )
+        )
+    ).one()
+    if count >= max_documents or int(total) + len(data) > max_total_bytes:
+        raise KnowledgeError(
+            "storage_full",
+            f"You can keep {max_documents} documents and {max_total_bytes // 1024**2} MB. Remove "
+            "some you no longer need first.",
+            409,
+        )
 
     doc_id = uuid.uuid4()
     ext = {v: k for k, v in CONTENT_TYPES.items()}.get(content_type, ".bin")
@@ -178,20 +195,3 @@ async def reindex_document(s: AsyncSession, doc_id: uuid.UUID) -> KnowledgeDocum
     await s.flush()
     await s.refresh(doc)
     return doc
-
-
-async def reindex_outdated(s: AsyncSession, model_id: str) -> int:
-    """Queue every indexed document made with another embedding model."""
-    docs = list(
-        await s.scalars(
-            select(KnowledgeDocument).where(
-                KnowledgeDocument.status == "indexed",
-                KnowledgeDocument.deleted_at.is_(None),
-                KnowledgeDocument.embedding_model != model_id,
-            )
-        )
-    )
-    for doc in docs:
-        doc.status = "pending"
-        s.add(KnowledgeJob(organization_id=doc.organization_id, document_id=doc.id))
-    return len(docs)

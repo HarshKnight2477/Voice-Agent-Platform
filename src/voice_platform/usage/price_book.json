@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-04",
+  "version": "2026-12-08",
   "currency": "USD",
   "notes": "Provider prices per unit. A rate applies from effective_from until a newer rate for the same kind, provider and model. model '*' matches any model. Add rates for the providers you host with; usage with no rate is saved but its cost is shown as unknown.",
   "rates": [
@@ -18,6 +18,36 @@
     {"kind": "llm_input_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"},
     {"kind": "llm_cached_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"},
     {"kind": "llm_cache_write_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"},
-    {"kind": "llm_output_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"}
+    {"kind": "llm_output_tokens", "provider": "ollama", "model": "*", "price_usd": 0, "per": 1000000, "effective_from": "2026-01-01", "source": "Local open-source model"},
+
+    {"kind": "stt_minutes", "provider": "sarvam", "model": "*", "price_usd": 0.00528, "per": 1, "effective_from": "2026-12-08", "source": "Sarvam: Rs 0.49 a minute, checked 2026-12-08, at Rs 92.82 to the dollar"},
+    {"kind": "tts_characters", "provider": "sarvam", "model": "bulbul:v4-flash", "price_usd": 0.0215, "per": 1000, "effective_from": "2026-12-08", "source": "Sarvam: Rs 2 per 1,000 characters, checked 2026-12-08, at Rs 92.82 to the dollar"},
+    {"kind": "llm_input_tokens", "provider": "sarvam", "model": "sarvam-105b-conversations", "price_usd": 0.1077, "per": 1000000, "effective_from": "2026-12-08", "source": "Sarvam: introductory price until the end of 2026, checked 2026-12-08, at Rs 92.82 to the dollar"},
+    {"kind": "llm_cached_tokens", "provider": "sarvam", "model": "sarvam-105b-conversations", "price_usd": 0.0027, "per": 1000000, "effective_from": "2026-12-08", "source": "Sarvam: introductory price until the end of 2026, checked 2026-12-08, at Rs 92.82 to the dollar"},
+    {"kind": "llm_output_tokens", "provider": "sarvam", "model": "sarvam-105b-conversations", "price_usd": 0.2693, "per": 1000000, "effective_from": "2026-12-08", "source": "Sarvam: introductory price until the end of 2026, checked 2026-12-08, at Rs 92.82 to the dollar"},
+    {"kind": "llm_input_tokens", "provider": "sarvam", "model": "sarvam-105b", "price_usd": 0.1077, "per": 1000000, "effective_from": "2026-12-08", "source": "Sarvam: introductory price until the end of 2026, checked 2026-12-08, at Rs 92.82 to the dollar"},
+    {"kind": "llm_cached_tokens", "provider": "sarvam", "model": "sarvam-105b", "price_usd": 0.0027, "per": 1000000, "effective_from": "2026-12-08", "source": "Sarvam: introductory price until the end of 2026, checked 2026-12-08, at Rs 92.82 to the dollar"},
+    {"kind": "llm_output_tokens", "provider": "sarvam", "model": "sarvam-105b", "price_usd": 0.2693, "per": 1000000, "effective_from": "2026-12-08", "source": "Sarvam: introductory price until the end of 2026, checked 2026-12-08, at Rs 92.82 to the dollar"},
+    {"kind": "stt_minutes", "provider": "deepgram", "model": "nova-3", "price_usd": 0.0052, "per": 1, "effective_from": "2026-12-08", "source": "Deepgram: recorded audio, several languages (one language is 0.0043), checked 2026-12-08"},
+    {"kind": "tts_characters", "provider": "deepgram", "model": "flux", "price_usd": 0.045, "per": 1000, "effective_from": "2026-12-08", "source": "Deepgram, checked 2026-12-08"},
+    {"kind": "stt_minutes", "provider": "openai", "model": "gpt-transcribe", "price_usd": 0.0045, "per": 1, "effective_from": "2026-12-08", "source": "OpenAI, checked 2026-12-08"},
+    {"kind": "llm_input_tokens", "provider": "openai", "model": "gpt-6-luna", "price_usd": 0.10, "per": 1000000, "effective_from": "2026-12-08", "source": "OpenAI, checked 2026-12-08"},
+    {"kind": "llm_cached_tokens", "provider": "openai", "model": "gpt-6-luna", "price_usd": 0.01, "per": 1000000, "effective_from": "2026-12-08", "source": "OpenAI, checked 2026-12-08"},
+    {"kind": "llm_cache_write_tokens", "provider": "openai", "model": "gpt-6-luna", "price_usd": 0.125, "per": 1000000, "effective_from": "2026-12-08", "source": "OpenAI, checked 2026-12-08"},
+    {"kind": "llm_output_tokens", "provider": "openai", "model": "gpt-6-luna", "price_usd": 0.50, "per": 1000000, "effective_from": "2026-12-08", "source": "OpenAI, checked 2026-12-08"},
+    {"kind": "stt_minutes", "provider": "groq", "model": "whisper-large-v3-turbo", "price_usd": 0.002, "per": 1, "effective_from": "2026-12-08", "source": "Groq bills at least 10 seconds per request and callers speak in short pieces, so this is three times the listed price, checked 2026-12-08"},
+    {"kind": "stt_minutes", "provider": "groq", "model": "whisper-large-v3", "price_usd": 0.0056, "per": 1, "effective_from": "2026-12-08", "source": "Groq bills at least 10 seconds per request and callers speak in short pieces, so this is three times the listed price, checked 2026-12-08"},
+    {"kind": "llm_input_tokens", "provider": "groq", "model": "openai/gpt-oss-120b", "price_usd": 0.33, "per": 1000000, "effective_from": "2026-12-08", "source": "Groq, checked 2026-12-08"},
+    {"kind": "llm_cached_tokens", "provider": "groq", "model": "openai/gpt-oss-120b", "price_usd": 0.33, "per": 1000000, "effective_from": "2026-12-08", "source": "Groq, checked 2026-12-08; counted at the full price"},
+    {"kind": "llm_output_tokens", "provider": "groq", "model": "openai/gpt-oss-120b", "price_usd": 0.71, "per": 1000000, "effective_from": "2026-12-08", "source": "Groq, checked 2026-12-08"},
+    {"kind": "llm_input_tokens", "provider": "groq", "model": "openai/gpt-oss-20b", "price_usd": 0.17, "per": 1000000, "effective_from": "2026-12-08", "source": "Groq, checked 2026-12-08"},
+    {"kind": "llm_cached_tokens", "provider": "groq", "model": "openai/gpt-oss-20b", "price_usd": 0.17, "per": 1000000, "effective_from": "2026-12-08", "source": "Groq, checked 2026-12-08; counted at the full price"},
+    {"kind": "llm_output_tokens", "provider": "groq", "model": "openai/gpt-oss-20b", "price_usd": 0.36, "per": 1000000, "effective_from": "2026-12-08", "source": "Groq, checked 2026-12-08"},
+    {"kind": "llm_input_tokens", "provider": "gemini", "model": "gemini-3.5-flash-lite", "price_usd": 0.30, "per": 1000000, "effective_from": "2026-12-08", "source": "Google, paid tier, checked 2026-12-08"},
+    {"kind": "llm_cached_tokens", "provider": "gemini", "model": "gemini-3.5-flash-lite", "price_usd": 0.30, "per": 1000000, "effective_from": "2026-12-08", "source": "Google, paid tier, checked 2026-12-08; counted at the full price"},
+    {"kind": "llm_output_tokens", "provider": "gemini", "model": "gemini-3.5-flash-lite", "price_usd": 2.50, "per": 1000000, "effective_from": "2026-12-08", "source": "Google, paid tier, checked 2026-12-08"},
+    {"kind": "llm_input_tokens", "provider": "gemini", "model": "gemini-3.1-flash-lite", "price_usd": 0.25, "per": 1000000, "effective_from": "2026-12-08", "source": "Google, paid tier, checked 2026-12-08"},
+    {"kind": "llm_cached_tokens", "provider": "gemini", "model": "gemini-3.1-flash-lite", "price_usd": 0.25, "per": 1000000, "effective_from": "2026-12-08", "source": "Google, paid tier, checked 2026-12-08; counted at the full price"},
+    {"kind": "llm_output_tokens", "provider": "gemini", "model": "gemini-3.1-flash-lite", "price_usd": 1.50, "per": 1000000, "effective_from": "2026-12-08", "source": "Google, paid tier, checked 2026-12-08"}
   ]
 }

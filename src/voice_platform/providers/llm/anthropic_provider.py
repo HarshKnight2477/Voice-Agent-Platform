@@ -19,6 +19,7 @@ from typing import Any
 
 import anthropic
 
+from voice_platform.connections.online import OnlineService, trouble_in
 from voice_platform.runtime.llm import (
     LLMRequest,
     LLMRequestError,
@@ -67,7 +68,7 @@ def _to_api_messages(messages: tuple[Message, ...]) -> list[dict[str, Any]]:
         if m.role == "assistant":
             # Replay the provider's own blocks unchanged when we have them (required for
             # thinking blocks); otherwise rebuild text + tool_use blocks.
-            if m.provider_content is not None:
+            if isinstance(m.provider_content, list):  # a list: written by this provider
                 out.append({"role": "assistant", "content": m.provider_content})
                 continue
             blocks: list[dict[str, Any]] = []
@@ -101,8 +102,14 @@ def _to_api_messages(messages: tuple[Message, ...]) -> list[dict[str, Any]]:
 class AnthropicLLMProvider:
     name = "anthropic"
 
-    def __init__(self, settings: Settings, client: Any | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        client: Any | None = None,
+        service: OnlineService | None = None,
+    ) -> None:
         self._settings = settings
+        self._service = service
         self._client = client or anthropic.AsyncAnthropic(
             api_key=settings.anthropic_api_key.get_secret_value()
             if settings.anthropic_api_key
@@ -148,9 +155,13 @@ class AnthropicLLMProvider:
             anthropic.RateLimitError,
             anthropic.InternalServerError,
         ) as exc:
+            if self._service and isinstance(exc, anthropic.RateLimitError):
+                self._service.noticed("too_busy")
             log.warning("llm.unavailable", provider=self.name, error=type(exc).__name__)
             raise LLMUnavailableError(type(exc).__name__) from exc
         except anthropic.APIStatusError as exc:
+            if self._service:
+                self._service.noticed(trouble_in(exc.status_code, str(exc.message)))
             if exc.status_code >= 500:
                 log.warning("llm.unavailable", provider=self.name, status=exc.status_code)
                 raise LLMUnavailableError(str(exc.status_code)) from exc

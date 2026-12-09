@@ -23,7 +23,7 @@ function useToken(): string {
 export function VerifyEmail() {
   const token = useToken();
   const qc = useQueryClient();
-  const [state, setState] = useState<"working" | "done" | { error: string }>(
+  const [state, setState] = useState<"working" | "done" | "signed-out" | { error: string }>(
     token ? "working" : { error: MISSING_TOKEN },
   );
   const sent = useRef(false); // the token works once: never send it twice
@@ -38,7 +38,9 @@ export function VerifyEmail() {
         void qc.invalidateQueries({ queryKey: ["me"] });
         setState("done");
       })
-      .catch((err: unknown) => setState({ error: problemText(err) }));
+      .catch((err: unknown) =>
+        setState(err instanceof ApiError && err.status === 401 ? "signed-out" : { error: problemText(err) }),
+      );
   }, [token, qc]);
 
   if (state === "working") {
@@ -47,6 +49,16 @@ export function VerifyEmail() {
         <p role="status" className="text-sm text-muted">
           One moment…
         </p>
+      </AuthLayout>
+    );
+  }
+  if (state === "signed-out") {
+    const here = `/verify-email?token=${encodeURIComponent(token)}`;
+    return (
+      <AuthLayout title="Sign in to confirm" intro="Sign in with the account this link was sent for, and it is confirmed.">
+        <Link className={linkButton} href={`/sign-in?next=${encodeURIComponent(here)}`}>
+          Sign in
+        </Link>
       </AuthLayout>
     );
   }
@@ -253,7 +265,7 @@ export function AcceptInvitation() {
         </Link>
         <p className="text-center text-sm text-muted">
           No account yet?{" "}
-          <Link className="font-medium text-primary hover:underline" href={`/sign-up?next=${encodeURIComponent(here)}`}>
+          <Link className="font-medium text-primary hover:underline" href={`/sign-up?invitation=${encodeURIComponent(token)}`}>
             Create one
           </Link>
         </p>

@@ -1,5 +1,6 @@
 """Tells whoever runs the platform (OPERATOR_EMAIL) about problems nobody would notice until
-it is too late: backups that stopped, and a disk that is filling up.
+it is too late: backups that stopped, a disk that is filling up, and online AI services that
+refuse the key, are out of credit or can't keep up.
 
 Whether the platform is up at all has to be watched from outside: see docs/deployment.md.
 """
@@ -11,6 +12,9 @@ import shutil
 import time
 from pathlib import Path
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from voice_platform.connections.service import recent_troubles
 from voice_platform.identity.email import AccountEmail, EmailSender
 from voice_platform.shared.config import Settings
 from voice_platform.shared.logging import get_logger
@@ -43,7 +47,11 @@ def problems(settings: Settings, *, running_for: float, now: float | None = None
 
 
 async def run_watch(
-    settings: Settings, mailer: EmailSender, stop: asyncio.Event, every_seconds: float = 900.0
+    settings: Settings,
+    mailer: EmailSender,
+    stop: asyncio.Event,
+    sm: async_sessionmaker[AsyncSession] | None = None,
+    every_seconds: float = 300.0,
 ) -> None:
     started = time.monotonic()
     told: dict[str, float] = {}
@@ -51,6 +59,8 @@ async def run_watch(
         now = time.monotonic()
         try:
             found = await asyncio.to_thread(problems, settings, running_for=now - started)
+            if sm is not None:
+                found += await recent_troubles(sm)
         except Exception as exc:
             log.error("operations.watch_failed", error=type(exc).__name__)
             found = list(told)

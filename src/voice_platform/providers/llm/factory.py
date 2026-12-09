@@ -1,10 +1,12 @@
-"""Choose the LLMProvider from settings (LLM_PROVIDER). Callers never import a vendor class."""
+"""Choose the LLMProvider: the online service the operator connected, or else what the
+settings say (LLM_PROVIDER). Callers never import a vendor class."""
 
 from __future__ import annotations
 
 import importlib
 
-from voice_platform.runtime.llm import LLMProvider
+from voice_platform.connections.online import OnlineService
+from voice_platform.runtime.llm import LLMProvider, LLMRequest, LLMRequestError, LLMResponse
 from voice_platform.shared.config import Settings
 
 
@@ -12,7 +14,36 @@ class LLMConfigurationError(RuntimeError):
     pass
 
 
-def build_llm_provider(settings: Settings) -> LLMProvider:
+class NoLLMProvider:
+    """LLM_PROVIDER=none, and nothing connected yet."""
+
+    name = "none"
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        raise LLMRequestError("no AI model is connected")
+
+
+def build_llm_provider(settings: Settings, service: OnlineService | None = None) -> LLMProvider:
+    if service is not None:
+        if service.style == "anthropic":
+            from voice_platform.providers.llm.anthropic_provider import AnthropicLLMProvider
+
+            return AnthropicLLMProvider(
+                settings.model_copy(
+                    update={
+                        "anthropic_api_key": service.api_key,
+                        "llm_model_fast": service.model,
+                        "llm_model_balanced": service.model,
+                        "llm_model_deep": service.model,
+                    }
+                ),
+                service=service,
+            )
+        from voice_platform.providers.llm.openai_compatible import OpenAICompatibleLLMProvider
+
+        return OpenAICompatibleLLMProvider(service, settings)
+    if settings.llm_provider == "none":
+        return NoLLMProvider()
     if settings.llm_provider == "ollama":
         from voice_platform.providers.llm.ollama_provider import OllamaLLMProvider
 
@@ -29,6 +60,8 @@ def build_llm_provider(settings: Settings) -> LLMProvider:
 _PROVIDER_MODULES = {
     "ollama": "voice_platform.providers.llm.ollama_provider",
     "anthropic": "voice_platform.providers.llm.anthropic_provider",
+    # Whatever gets connected: this one is the slowest to import.
+    "none": "voice_platform.providers.llm.anthropic_provider",
 }
 
 

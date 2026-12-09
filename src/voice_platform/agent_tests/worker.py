@@ -25,6 +25,7 @@ from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
 from voice_platform.runtime.llm import LLMProvider
 from voice_platform.runtime.session import SessionIdentity
 from voice_platform.shared.logging import get_logger
+from voice_platform.usage.spending import Spending
 
 log = get_logger(__name__)
 
@@ -79,6 +80,7 @@ async def process_run(
     llm: LLMProvider,
     retriever: KnowledgeRetriever | None,
     job: ClaimedJob,
+    spending: Spending | None = None,
 ) -> str:
     """Runs every scenario of the run's agent and saves results as each one finishes.
     Returns the run's final status."""
@@ -132,6 +134,8 @@ async def process_run(
             passed += r.passed
             tokens[0] += r.input_tokens
             tokens[1] += r.output_tokens
+            if spending is not None:
+                await spending.add(org, "agent_tests", thought=r.usage_by_tier)
         except Exception as exc:  # one broken scenario must not stop the others
             log.error("agent_tests.scenario_crashed", run_id=str(job.run_id), error=repr(exc))
             entry = {
@@ -181,14 +185,17 @@ async def _mark_error(sm: async_sessionmaker[AsyncSession], job: ClaimedJob) -> 
 
 
 async def run_once(
-    sm: async_sessionmaker[AsyncSession], llm: LLMProvider, retriever: KnowledgeRetriever | None
+    sm: async_sessionmaker[AsyncSession],
+    llm: LLMProvider,
+    retriever: KnowledgeRetriever | None,
+    spending: Spending | None = None,
 ) -> bool:
     """Process one run if one is waiting. Returns whether one was found."""
     job = await claim_job(sm)
     if job is None:
         return False
     try:
-        await process_run(sm, llm, retriever, job)
+        await process_run(sm, llm, retriever, job, spending)
         await _finish_job(sm, job, "done")
     except Exception as exc:
         log.error("agent_tests.run_crashed", run_id=str(job.run_id), error=repr(exc))
@@ -206,11 +213,12 @@ async def run_worker(
     retriever: KnowledgeRetriever | None,
     stop: asyncio.Event,
     idle_seconds: float = 2.0,
+    spending: Spending | None = None,
 ) -> None:
     log.info("agent_tests.worker_started")
     while not stop.is_set():
         try:
-            found = await run_once(sm, llm, retriever)
+            found = await run_once(sm, llm, retriever, spending)
         except Exception as exc:  # database briefly unavailable, etc.
             log.error("agent_tests.worker_error", error=type(exc).__name__)
             found = False

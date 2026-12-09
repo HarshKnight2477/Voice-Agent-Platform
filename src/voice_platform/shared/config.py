@@ -56,8 +56,11 @@ class Settings(BaseSettings):
     public_app_url: str = "http://127.0.0.1:3000"
     # Browser origins allowed to call the API with cookies. Defaults to public_app_url.
     cors_allowed_origins: list[str] = Field(default_factory=list)
+    # LLM_PROVIDER, SPEECH_PROVIDER and EMBEDDING_PROVIDER are what the platform uses until
+    # its operator connects online services on the "AI services" page, which then come first.
+    # "none" = nothing until then (right for a hosted server without a graphics card).
     # LLM provider. Agents choose a tier; these map tiers to the provider's model ids.
-    llm_provider: Literal["anthropic", "ollama"] = "anthropic"
+    llm_provider: Literal["anthropic", "ollama", "none"] = "anthropic"
     anthropic_api_key: SecretStr | None = None
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_keep_alive: str = "30m"  # keep the model loaded on the GPU between calls
@@ -96,12 +99,15 @@ class Settings(BaseSettings):
     recordings_enabled: bool = True  # needs the egress service (compose profile)
     # Knowledge: embeddings (ollama = real local model; hashing = no-download stand-in),
     # where uploads are kept, and limits.
-    embedding_provider: Literal["ollama", "hashing"] = "ollama"
+    embedding_provider: Literal["ollama", "hashing", "none"] = "ollama"
     embedding_model: str = "bge-m3"
     embedding_dimensions: int = 1024
     embedding_on_cpu: bool = True  # see OllamaEmbeddingProvider
     knowledge_dir: str = ".knowledge"
     knowledge_max_upload_mb: int = 10
+    # What one business can keep, so nobody fills the disk for everybody.
+    knowledge_max_documents: int = Field(default=500, ge=1)
+    knowledge_max_total_mb: int = Field(default=500, ge=1)
     knowledge_worker_in_api: bool = True  # process documents inside the API process (dev)
     # Run agent tests inside the API process. Turn off when a separate runner is deployed.
     agent_tests_worker_in_api: bool = True
@@ -124,7 +130,7 @@ class Settings(BaseSettings):
     test_call_token_ttl_minutes: int = Field(default=10, ge=1, le=60)
 
     # Speech. "local" = free open-source servers from compose.yaml (profile "speech").
-    speech_provider: Literal["local"] = "local"
+    speech_provider: Literal["local", "none"] = "local"
     local_stt_url: str = "http://127.0.0.1:8001/v1"
     # distil-small.en: far fewer invented words on phone audio than base.en, still CPU-fast.
     local_stt_model: str = "Systran/faster-distil-whisper-small.en"
@@ -155,8 +161,13 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_starttls: bool = True
 
-    # Who runs the platform: told when backups stop or the disk is nearly full (operations.py).
+    # Who runs the platform: told when backups stop or the disk is nearly full (operations.py),
+    # and the only account that can open the "AI services" page (after confirming the email).
     operator_email: str = ""
+    # Who may create an account: "open" = anyone, "listed" = addresses on the operator's list,
+    # "closed" = nobody new. The operator, and people a business invited, always can. Empty =
+    # open on this PC, closed when hosted. The operator can change it on the same page.
+    signup: Literal["", "open", "listed", "closed"] = ""
     # Where the backup service notes the time of its last good backup. Empty = no backups here.
     backup_status_file: str = ""
     backup_every_hours: int = Field(default=6, ge=1, le=168)
@@ -166,6 +177,10 @@ class Settings(BaseSettings):
     # Outgoing calls a business can start per hour: caps the damage (toll fraud) if an
     # account is taken over. Live calls are never cut off; only new ones are refused.
     outbound_calls_per_hour: int = Field(default=60, ge=1, le=10_000)
+    # Over all businesses together. Keep it just under what the server and the connected
+    # services can take: callers over it hear that the lines are busy, instead of a call that
+    # stutters. 0 = no limit. The operator can change it on the "AI services" page.
+    calls_at_once_total: int = Field(default=0, ge=0, le=100_000)
     # What one business may use. A business can have its own limits (cli set-limits). When the
     # month is used up, new outgoing and test calls are refused; incoming calls are still
     # answered, and no call is ever cut off. 0 minutes or budget = no limit.
@@ -178,7 +193,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_production_safety(self) -> Settings:
-        if self.app_env in (Environment.STAGING, Environment.PRODUCTION):
+        if self.hosted:
             if len(self.app_secret_key.get_secret_value()) < 32:
                 raise ValueError("APP_SECRET_KEY must be at least 32 characters outside local/test")
             if not self.credentials_master_key:
@@ -211,6 +226,14 @@ class Settings(BaseSettings):
             problems.append("EMBEDDING_PROVIDER=hashing is a test stand-in; use a real model")
         if problems:
             raise ValueError("; ".join(problems) + f" (APP_ENV={self.app_env.value})")
+
+    @property
+    def hosted(self) -> bool:
+        return self.app_env in (Environment.STAGING, Environment.PRODUCTION)
+
+    @property
+    def signup_default(self) -> str:
+        return self.signup or ("closed" if self.hosted else "open")
 
     @property
     def browser_livekit_url(self) -> str:

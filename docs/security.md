@@ -47,8 +47,12 @@ Verify signature (LiveKit signed JWT; carrier/integration HMAC), check timestamp
 - Integration credentials envelope-encrypted (data key per record, master key from KMS / local key file in dev).
 - Provider keys never reach browsers.
 - SSRF: outbound fetches (website ingestion, custom REST tools, MCP) go through an egress guard blocking private/link-local/metadata IPs and enforcing allow-lists.
-- Uploads: type sniffing, size limits, parsing in isolated job process, no execution.
-- Security headers (CSP, HSTS, frame-ancestors), strict CORS.
+- Uploads: type sniffing, size limits, parsing in a process of its own (`knowledge/reader.py`: 60 s, 1 GB, no secrets in its environment), no execution. Per business: 500 documents and 500 MB.
+- Request bodies: 2 MB, uploads their limit + 1 MB, refused while they arrive. Request limit per session and per address (IPv6 per /64), so made-up cookies don't help.
+- Security headers: the API sends `default-src 'none'`; the dashboard a nonce-based CSP made per request (`web/src/middleware.ts`) that connects only to this site and LiveKit. HSTS, frame-ancestors none, strict CORS.
+- The platform's operator (`OPERATOR_EMAIL`) decides where callers' audio goes. Changes need a sign-in from the last 12 hours and are emailed. Hosted, sign-up is closed by default and nothing that costs money works before an email is confirmed.
+- Hosted containers: no extra rights (`cap_drop: ALL`, `no-new-privileges`), read-only, memory limits; only `migrate` knows the database owner's password and only `backup` the backup passphrase; the database and Redis sit on an internal network.
+- `scripts/security_check.py` attacks a hosted rehearsal: run it after changes to any of the above.
 - Dependency scanning (pip-audit, npm audit) and SAST in CI.
 
 ## Recordings & PII

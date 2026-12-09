@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -19,9 +19,9 @@ from voice_platform.api.dependencies import (
     AppSettings,
     AuthContext,
     CurrentSession,
+    Mailer,
     Meta,
     SessionMaker,
-    get_email_sender,
     require,
 )
 from voice_platform.api.errors import AppError
@@ -34,9 +34,16 @@ from voice_platform.api.pagination import (
     encode_cursor,
 )
 from voice_platform.audit.models import AuditLog
-from voice_platform.identity.email import AccountEmail, EmailSender
+from voice_platform.identity.email import AccountEmail
 from voice_platform.identity.models import User, UserSession
-from voice_platform.identity.service import InvalidEmailError, RequestMeta, normalize_email
+from voice_platform.identity.service import (
+    InvalidEmailError,
+    InvalidTokenError,
+    RequestMeta,
+    invitation_org,
+    normalize_email,
+    open_invitation,
+)
 from voice_platform.identity.tokens import hash_token, new_token
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.tenancy.models import Invitation, Membership
@@ -51,7 +58,6 @@ from voice_platform.tenancy.rules import (
 router = APIRouter(prefix="/api/v1", tags=["members"])
 
 INVITATION_TTL = timedelta(days=7)
-Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 
 def _now() -> datetime:
@@ -407,49 +413,42 @@ async def accept_invitation(
     body: InvitationAccept, session: CurrentSession, sm: SessionMaker, meta: Meta
 ) -> InvitationAccepted:
     """The signed-in user accepts an invitation sent to their own email address."""
-    invalid = AppError(400, "invalid_invitation", "This invitation is invalid or has expired.")
-    org_part, _, _secret = body.token.partition(".")
     try:
-        org_id = uuid.UUID(org_part)
-    except ValueError:
-        raise invalid from None
+        org_id = invitation_org(body.token)
+        async with tenant_transaction(sm, org_id=org_id, user_id=session.user_id) as s:
+            return await _accept(s, org_id, body.token, session.user_id, meta)
+    except InvalidTokenError:
+        raise AppError(
+            400, "invalid_invitation", "This invitation is invalid or has expired."
+        ) from None
 
-    async with tenant_transaction(sm, org_id=org_id, user_id=session.user_id) as s:
-        inv = await s.scalar(
-            select(Invitation)
-            .where(
-                Invitation.token_hash == hash_token(body.token),
-                Invitation.organization_id == org_id,
-                Invitation.accepted_at.is_(None),
-                Invitation.revoked_at.is_(None),
-                Invitation.expires_at > _now(),
-            )
-            .with_for_update()
+
+async def _accept(
+    s: AsyncSession, org_id: uuid.UUID, token: str, user_id: uuid.UUID, meta: RequestMeta
+) -> InvitationAccepted:
+    inv = await open_invitation(s, org_id, token)
+    user = await s.get(User, user_id)
+    if user is None or user.email.lower() != inv.email.lower():
+        raise AppError(
+            403, "wrong_account", "This invitation was sent to a different email address."
         )
-        if inv is None:
-            raise invalid
-        user = await s.get(User, session.user_id)
-        if user is None or user.email.lower() != inv.email.lower():
-            raise AppError(
-                403, "wrong_account", "This invitation was sent to a different email address."
-            )
-        if await _role_of(s, org_id, user.id) is None:
-            s.add(Membership(organization_id=org_id, user_id=user.id, role_key=inv.role_key))
-        inv.accepted_at = _now()
-        if user.email_verified_at is None:  # the emailed link proves the address
-            user.email_verified_at = _now()
-        s.add(
-            AuditLog(
-                organization_id=org_id,
-                actor_user_id=user.id,
-                action="invitation.accepted",
-                target_type="invitation",
-                target_id=str(inv.id),
-                ip_address=meta.ip,
-                request_id=meta.request_id,
-            )
+    if await _role_of(s, org_id, user.id) is None:
+        s.add(Membership(organization_id=org_id, user_id=user.id, role_key=inv.role_key))
+    inv.accepted_at = _now()
+    if user.email_verified_at is None:  # the emailed link proves the address
+        user.email_verified_at = _now()
+    s.add(
+        AuditLog(
+            organization_id=org_id,
+            actor_user_id=user.id,
+            action="invitation.accepted",
+            target_type="invitation",
+            target_id=str(inv.id),
+            ip_address=meta.ip,
+            request_id=meta.request_id,
         )
-        return InvitationAccepted(organization_id=org_id, role=Role(inv.role_key))
+    )
+    return InvitationAccepted(organization_id=org_id, role=Role(inv.role_key))
 
 
 # ---------------------------------------------------------------- audit log

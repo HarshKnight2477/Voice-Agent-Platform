@@ -143,14 +143,62 @@ async def test_list_and_revoke_sessions(harness: Harness) -> None:
 
 async def test_verify_email_token_is_single_use(harness: Harness) -> None:
     h = harness
-    await signup(h)
+    headers = csrf(await signup(h))
     token = h.mailer.last_token("verify_email")
-    assert (
-        await h.client.post("/api/v1/auth/verify-email", json={"token": token})
-    ).status_code == 204
+    confirm = "/api/v1/auth/verify-email"
+    assert (await h.client.post(confirm, json={"token": token}, headers=headers)).status_code == 204
     assert (await h.client.get("/api/v1/me")).json()["email_verified"] is True
-    again = await h.client.post("/api/v1/auth/verify-email", json={"token": token})
+    again = await h.client.post(confirm, json={"token": token}, headers=headers)
     assert again.status_code == 400 and again.json()["code"] == "invalid_token"
+
+
+async def test_a_confirmation_link_only_works_for_the_account_it_is_for(harness: Harness) -> None:
+    """Somebody signs up with another person's address and hopes they click the link."""
+    h = harness
+    confirm = "/api/v1/auth/verify-email"
+    impostor = await signup(h)
+    cookie = h.client.cookies["vp_session"]
+    token = h.mailer.last_token("verify_email")
+    h.client.cookies.clear()
+    assert (await h.client.post(confirm, json={"token": token})).status_code == 401
+    real_person = csrf(await signup(h))
+    resp = await h.client.post(confirm, json={"token": token}, headers=real_person)
+    assert resp.status_code == 400
+    h.client.cookies.clear()
+    h.client.cookies.set("vp_session", cookie)
+    assert (await h.client.get("/api/v1/me")).json()["email_verified"] is False
+    # The failed try didn't use the link up for the right person.
+    assert (
+        await h.client.post(confirm, json={"token": token}, headers=csrf(impostor))
+    ).status_code == 204
+
+
+async def test_a_new_confirmation_link_replaces_the_old_one(harness: Harness) -> None:
+    h = harness
+    headers = csrf(await signup(h))
+    old = h.mailer.last_token("verify_email")
+    resend, confirm = "/api/v1/auth/verify-email/resend", "/api/v1/auth/verify-email"
+    assert (await h.client.post(resend, headers=headers)).status_code == 202
+    new = h.mailer.last_token("verify_email")
+    assert new != old
+    assert (await h.client.post(confirm, json={"token": old}, headers=headers)).status_code == 400
+    assert (await h.client.post(confirm, json={"token": new}, headers=headers)).status_code == 204
+    sent = len(h.mailer.sent)
+    assert (await h.client.post(resend, headers=headers)).status_code == 202
+    assert len(h.mailer.sent) == sent  # nothing left to confirm
+
+
+async def test_resetting_the_password_confirms_the_address(harness: Harness) -> None:
+    h = harness
+    email = unique_email()
+    await signup(h, email)
+    await h.client.post("/api/v1/auth/password-reset/request", json={"email": email})
+    token, new_password = h.mailer.last_token("reset_password"), "a-brand-new-password-2"
+    await h.client.post(
+        "/api/v1/auth/password-reset/confirm", json={"token": token, "new_password": new_password}
+    )
+    await h.client.post("/api/v1/auth/login", json={"email": email, "password": new_password})
+    assert (await h.client.get("/api/v1/me")).json()["email_verified"] is True
 
 
 async def test_password_reset_signs_out_everywhere(harness: Harness) -> None:

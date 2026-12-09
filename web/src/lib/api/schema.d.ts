@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/signup-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signup Options
+         * @description Who can create an account, for the sign-up page.
+         */
+        get: operations["signup_options_api_v1_auth_signup_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/signup": {
         parameters: {
             query?: never;
@@ -149,8 +169,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Verify Email */
+        /**
+         * Verify Email
+         * @description Only while signed in as the account the link was sent for.
+         */
         post: operations["verify_email_api_v1_auth_verify_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend Verification */
+        post: operations["resend_verification_api_v1_auth_verify_email_resend_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -985,7 +1025,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Voices */
+        /**
+         * List Voices
+         * @description The voices of the service that speaks for the platform right now.
+         */
         get: operations["list_voices_api_v1_voices_get"];
         put?: never;
         post?: never;
@@ -1006,8 +1049,8 @@ export interface paths {
         put?: never;
         /**
          * Preview Voice
-         * @description A short sample in this voice (WAV). Text is capped, and the API's per-user rate
-         *     limit applies, so this can't be used as a free speech service.
+         * @description A short sample in this voice (WAV). Text is capped and samples per hour are limited, so
+         *     this can't be used as a free speech service.
          */
         post: operations["preview_voice_api_v1_voices__voice_id__preview_post"];
         delete?: never;
@@ -1205,6 +1248,147 @@ export interface paths {
         };
         /** Current Usage */
         get: operations["current_usage_api_v1_usage_current_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Services */
+        get: operations["get_services_api_v1_platform_services_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/connections/{vendor}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Connection
+         * @description Save a key, if the service accepts it. A new address always needs the key again, so a
+         *     key can't be sent somewhere else by changing only the address.
+         */
+        put: operations["save_connection_api_v1_platform_connections__vendor__put"];
+        post?: never;
+        /** Delete Connection */
+        delete: operations["delete_connection_api_v1_platform_connections__vendor__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/connections/{vendor}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connection Models
+         * @description What the service says it has, to pick from.
+         */
+        get: operations["connection_models_api_v1_platform_connections__vendor__models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/services/{job}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Service
+         * @description Try a service out without using it for calls. Costs a fraction of a cent.
+         */
+        post: operations["test_service_api_v1_platform_services__job__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/services/{job}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch Service
+         * @description Try a service out and, if it works, use it from the next call on.
+         */
+        put: operations["switch_service_api_v1_platform_services__job__put"];
+        post?: never;
+        /**
+         * Use Own
+         * @description Back to what the server has itself.
+         */
+        delete: operations["use_own_api_v1_platform_services__job__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Platform Settings */
+        get: operations["get_platform_settings_api_v1_platform_settings_get"];
+        /** Save Platform Settings */
+        put: operations["save_platform_settings_api_v1_platform_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description The last changes on this page.
+         */
+        get: operations["list_events_api_v1_platform_events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1841,6 +2025,42 @@ export interface components {
             /** Flagged */
             flagged: boolean;
         };
+        /** ConnectionIn */
+        ConnectionIn: {
+            /**
+             * Api Key
+             * Format: password
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+        };
+        /** ConnectionOut */
+        ConnectionOut: {
+            /** Key Hint */
+            key_hint: string;
+            /** Base Url */
+            base_url: string | null;
+            /** Trouble */
+            trouble: ("key_refused" | "no_credit" | "too_busy") | null;
+            /** Trouble At */
+            trouble_at: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ConnectionSaved */
+        ConnectionSaved: {
+            /** Key Hint */
+            key_hint: string;
+            /**
+             * Models
+             * @description What the service says it has; can be empty
+             */
+            models: string[];
+        };
         /** CurrentUsage */
         CurrentUsage: {
             /**
@@ -2048,6 +2268,22 @@ export interface components {
          * @enum {string}
          */
         EscalationTrigger: "caller_requests_human" | "repeated_failure" | "tool_unavailable" | "high_frustration" | "sensitive_request";
+        /** EventOut */
+        EventOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Actor */
+            actor: string;
+            /** Action */
+            action: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
         /**
          * Expectations
          * @description What the call must achieve. Every field is optional; quality checks always run.
@@ -2184,6 +2420,34 @@ export interface components {
              */
             created_at: string;
         };
+        /** JobOut */
+        JobOut: {
+            /**
+             * Job
+             * @enum {string}
+             */
+            job: "listen" | "speak" | "think" | "search";
+            /**
+             * Vendor
+             * @description None: the server's own
+             */
+            vendor: string | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Own
+             * @description What the server has itself; "none" = nothing
+             */
+            own: string;
+            /** Ready */
+            ready: boolean;
+            /** Voices */
+            voices: string[];
+            /** Prices */
+            prices: {
+                [key: string]: string;
+            };
+        };
         /** KnowledgeBaseCreate */
         KnowledgeBaseCreate: {
             /** Name */
@@ -2311,6 +2575,16 @@ export interface components {
             full_name: string;
             /** Email Verified */
             email_verified: boolean;
+            /**
+             * Must Confirm Email
+             * @description Nothing can be changed until the address is confirmed (hosted servers)
+             */
+            must_confirm_email: boolean;
+            /**
+             * Is Operator
+             * @description Runs the platform: can open the AI services page
+             */
+            is_operator: boolean;
             /** Active Organization Id */
             active_organization_id: string | null;
             role: components["schemas"]["Role"] | null;
@@ -2374,6 +2648,15 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** ModelOut */
+        ModelOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
         };
         /** NumberCreate */
         NumberCreate: {
@@ -2596,6 +2879,38 @@ export interface components {
              */
             persona_name: string;
         };
+        /** PlatformSettingsIn */
+        PlatformSettingsIn: {
+            /**
+             * Signup
+             * @enum {string}
+             */
+            signup: "open" | "listed" | "closed";
+            /** Signup Allowed */
+            signup_allowed: string[];
+            /**
+             * Calls At Once
+             * @description Of all businesses; 0 = no limit
+             */
+            calls_at_once: number;
+        };
+        /** PlatformSettingsOut */
+        PlatformSettingsOut: {
+            /**
+             * Signup
+             * @enum {string}
+             */
+            signup: "open" | "listed" | "closed";
+            /** Signup Allowed */
+            signup_allowed: string[];
+            /**
+             * Calls At Once
+             * @description Of all businesses; 0 = no limit
+             */
+            calls_at_once: number;
+            /** Calls Now */
+            calls_now: number;
+        };
         /** PreviewRequest */
         PreviewRequest: {
             /**
@@ -2791,6 +3106,49 @@ export interface components {
             /** Question */
             question: string;
         };
+        /** ServiceIn */
+        ServiceIn: {
+            /** Vendor */
+            vendor: string;
+            /** Model */
+            model: string;
+            /** Voices */
+            voices?: string[];
+            /** Prices */
+            prices?: {
+                [key: string]: number | string;
+            };
+        };
+        /** ServiceTestOut */
+        ServiceTestOut: {
+            /** Ok */
+            ok: boolean;
+            /** Message */
+            message: string;
+            /** Seconds */
+            seconds: number | null;
+            /** Detail */
+            detail: string;
+            /**
+             * Sound
+             * @description A spoken sample: base64 WAV
+             */
+            sound: string | null;
+            /**
+             * Switched
+             * @default false
+             */
+            switched: boolean;
+        };
+        /** ServicesOut */
+        ServicesOut: {
+            /** Vendors */
+            vendors: components["schemas"]["VendorOut"][];
+            /** Jobs */
+            jobs: components["schemas"]["JobOut"][];
+            /** Can Call */
+            can_call: boolean;
+        };
         /** SessionInfo */
         SessionInfo: {
             /**
@@ -2825,6 +3183,14 @@ export interface components {
             /** Csrf Token */
             csrf_token: string;
         };
+        /** SignupOptions */
+        SignupOptions: {
+            /**
+             * Signup
+             * @enum {string}
+             */
+            signup: "open" | "listed" | "closed";
+        };
         /** SignupRequest */
         SignupRequest: {
             /** Email */
@@ -2834,7 +3200,9 @@ export interface components {
             /** Full Name */
             full_name: string;
             /** Organization Name */
-            organization_name: string;
+            organization_name?: string | null;
+            /** Invitation Token */
+            invitation_token?: string | null;
         };
         /** StartersOut */
         StartersOut: {
@@ -3143,6 +3511,42 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VendorJobOut */
+        VendorJobOut: {
+            /**
+             * Job
+             * @enum {string}
+             */
+            job: "listen" | "speak" | "think" | "search";
+            /** Models */
+            models: components["schemas"]["ModelOut"][];
+            /**
+             * Any Model
+             * @description Another model of this service may be typed in
+             */
+            any_model: boolean;
+            /**
+             * Limit
+             * @description What a normal account of this service allows
+             */
+            limit: string | null;
+        };
+        /** VendorOut */
+        VendorOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** About */
+            about: string;
+            /** Key Url */
+            key_url: string;
+            /** Needs Address */
+            needs_address: boolean;
+            /** Jobs */
+            jobs: components["schemas"]["VendorJobOut"][];
+            connection: components["schemas"]["ConnectionOut"] | null;
+        };
         /**
          * Verbosity
          * @enum {string}
@@ -3342,6 +3746,26 @@ export interface operations {
             };
         };
     };
+    signup_options_api_v1_auth_signup_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupOptions"];
+                };
+            };
+        };
+    };
     signup_api_v1_auth_signup_post: {
         parameters: {
             query?: never;
@@ -3535,6 +3959,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resend_verification_api_v1_auth_verify_email_resend_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
         };
@@ -6008,6 +6454,293 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurrentUsage"];
+                };
+            };
+        };
+    };
+    get_services_api_v1_platform_services_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServicesOut"];
+                };
+            };
+        };
+    };
+    save_connection_api_v1_platform_connections__vendor__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendor: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_connection_api_v1_platform_connections__vendor__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendor: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connection_models_api_v1_platform_connections__vendor__models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendor: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_service_api_v1_platform_services__job__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: "listen" | "speak" | "think" | "search";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    switch_service_api_v1_platform_services__job__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: "listen" | "speak" | "think" | "search";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    use_own_api_v1_platform_services__job__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: "listen" | "speak" | "think" | "search";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_platform_settings_api_v1_platform_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformSettingsOut"];
+                };
+            };
+        };
+    };
+    save_platform_settings_api_v1_platform_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_events_api_v1_platform_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventOut"][];
                 };
             };
         };

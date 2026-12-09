@@ -48,6 +48,7 @@ class SearchResult:
     hits: list[KnowledgeHit]
     latency_ms: float
     candidates: int
+    min_similarity: float = 0.0
 
 
 def keyword_query(question: str) -> str:
@@ -86,7 +87,7 @@ _SQL = text(
         FROM vec FULL OUTER JOIN fts ON vec.id = fts.id
     )
     SELECT c.id, c.document_id, d.title, c.heading, c.text,
-           CASE WHEN c.embedding IS NULL THEN 0
+           CASE WHEN c.embedding IS NULL OR c.embedding_model <> :model THEN 0
                 ELSE 1 - (c.embedding <=> CAST(:qvec AS vector)) END AS sim,
            m.kw
     FROM merged m
@@ -142,7 +143,7 @@ class KnowledgeRetriever:
                 hits.append(KnowledgeHit(cid, did, title, heading, body, round(sim, 3), bool(kw)))
             if len(hits) == self._k:
                 break
-        return SearchResult(hits, (time.perf_counter() - started) * 1000, len(rows))
+        return SearchResult(hits, (time.perf_counter() - started) * 1000, len(rows), self._min)
 
 
 class CallKnowledge:

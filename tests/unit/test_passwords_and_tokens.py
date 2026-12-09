@@ -21,13 +21,13 @@ def test_password_policy_rejects(pw: str, msg: str) -> None:
         passwords.check_policy(pw, email="owner@example.com")
 
 
-def test_password_hash_roundtrip_and_argon2id() -> None:
-    h = passwords.hash_password("correct horse battery")
+async def test_password_hash_roundtrip_and_argon2id() -> None:
+    h = await passwords.hash_password("correct horse battery")
     assert h.startswith("$argon2id$")
-    assert passwords.verify_password("correct horse battery", h)
-    assert not passwords.verify_password("wrong horse battery", h)
-    assert not passwords.verify_password("anything", None)
-    assert not passwords.verify_password("anything", "not-a-hash")
+    assert await passwords.verify_password("correct horse battery", h)
+    assert not await passwords.verify_password("wrong horse battery", h)
+    assert not await passwords.verify_password("anything", None)
+    assert not await passwords.verify_password("anything", "not-a-hash")
 
 
 def test_tokens_are_random_and_hashed() -> None:

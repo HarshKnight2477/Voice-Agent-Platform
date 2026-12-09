@@ -3,6 +3,7 @@
 - Every route needs a signed-in user, except a short public list.
 - Every state-changing route needs the CSRF header.
 - Every route that needs a permission refuses every role without it, and only those.
+- The platform's own settings are only for its operator, whatever role somebody has.
 - One business can never read, change or delete another's data, through any route.
 - Every table that holds a business's data is protected by row-level security.
 
@@ -27,7 +28,7 @@ from httpx import Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from voice_platform.api.dependencies import current_session
+from voice_platform.api.dependencies import current_session, operator_session
 from voice_platform.api.main import build_routes
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.integrations.models import Booking
@@ -42,7 +43,7 @@ PUBLIC = {
     ("GET", "/health/ready"),
     ("POST", "/api/v1/auth/signup"),
     ("POST", "/api/v1/auth/login"),
-    ("POST", "/api/v1/auth/verify-email"),
+    ("GET", "/api/v1/auth/signup-options"),
     ("POST", "/api/v1/auth/password-reset/request"),
     ("POST", "/api/v1/auth/password-reset/confirm"),
 }
@@ -54,6 +55,8 @@ ANY_MEMBER = {
     ("POST", "/api/v1/auth/switch-organization"),
     ("GET", "/api/v1/auth/sessions"),
     ("DELETE", "/api/v1/auth/sessions/{session_id}"),
+    ("POST", "/api/v1/auth/verify-email"),
+    ("POST", "/api/v1/auth/verify-email/resend"),
     ("GET", "/api/v1/me"),
     ("POST", "/api/v1/invitations/accept"),
 }
@@ -64,6 +67,7 @@ class RouteInfo:
     method: str
     path: str
     signed_in: bool
+    operator: bool  # only for whoever runs the platform
     permissions: frozenset[Permission]
 
     @property
@@ -105,7 +109,15 @@ def _routes() -> list[RouteInfo]:
             if isinstance(cell.cell_contents, Permission)
         }
         for method in sorted(route.methods):
-            found.append(RouteInfo(method, route.path, current_session in calls, frozenset(perms)))
+            found.append(
+                RouteInfo(
+                    method,
+                    route.path,
+                    current_session in calls,
+                    operator_session in calls,
+                    frozenset(perms),
+                )
+            )
     return found
 
 
@@ -134,7 +146,7 @@ UPLOAD = ("POST", "/api/v1/knowledge-bases/{kb_id}/documents")
 
 
 def test_the_sweep_sees_every_route() -> None:
-    assert len(ROUTES) >= 88
+    assert len(ROUTES) >= 99
     assert {r.key for r in ROUTES} >= PUBLIC | ANY_MEMBER
 
 
@@ -142,8 +154,11 @@ def test_every_route_is_public_signed_in_or_permission_checked() -> None:
     unclassified = [
         r.key
         for r in ROUTES
-        if r.key not in PUBLIC and not (r.signed_in and (r.permissions or r.key in ANY_MEMBER))
+        if r.key not in PUBLIC
+        and not (r.signed_in and (r.permissions or r.operator or r.key in ANY_MEMBER))
     ]
+    # The platform's own settings are for its operator only, all of them.
+    assert {r.path.startswith("/api/v1/platform/") == r.operator for r in ROUTES} == {True}
     assert unclassified == [], "classify these routes: public, any member, or a permission"
     # Public routes really are public, and none of them checks a permission.
     assert all(not r.permissions for r in ROUTES if r.key in PUBLIC)
@@ -235,6 +250,41 @@ async def test_each_role_gets_exactly_its_permissions(harness: Harness) -> None:
                     (route.method, route.path, resp.status_code)
                 )
     assert wrong == {}
+
+
+async def test_only_the_operator_reaches_the_platform_settings(
+    app_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    boss = unique_email()
+    gen = make_harness(app_sessions, operator_email=boss.upper())
+    h = await gen.__anext__()
+    routes = [r for r in ROUTES if r.operator]
+    assert len(routes) >= 10
+
+    async def refused(headers: dict[str, str]) -> set[int]:
+        # Without a body: somebody who is let in gets 422 at most, and nothing is changed.
+        return {
+            (await _send(h, r, _fill(r.path, {"job": "think"}), headers)).status_code
+            for r in routes
+        }
+
+    owner = csrf(await signup(h, org="Ambitious Cafe"))
+    confirm = "/api/v1/auth/verify-email"
+    token = h.mailer.last_token("verify_email")
+    assert (await h.client.post(confirm, json={"token": token}, headers=owner)).status_code == 204
+    assert await refused(owner) == {403}  # the owner of a business, with a confirmed address
+    assert (await h.client.get("/api/v1/me")).json()["is_operator"] is False
+
+    h.client.cookies.clear()
+    claimed = csrf(await signup(h, boss, org="Claims To Be The Boss"))
+    assert await refused(claimed) == {403}  # the right address, but not confirmed
+    assert (await h.client.get("/api/v1/me")).json()["is_operator"] is False
+
+    token = h.mailer.last_token("verify_email")
+    assert (await h.client.post(confirm, json={"token": token}, headers=claimed)).status_code == 204
+    assert (await h.client.get("/api/v1/me")).json()["is_operator"] is True
+    assert 403 not in await refused(claimed)
+    await gen.aclose()
 
 
 # ---------------------------------------------------------------- one business vs another

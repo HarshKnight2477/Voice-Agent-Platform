@@ -57,6 +57,12 @@ from voice_platform.calls.service import (
     is_inbound_dispatch,
     load_call,
 )
+from voice_platform.connections.service import (
+    NotConnectedError,
+    Services,
+    TroubleLog,
+    load_services,
+)
 from voice_platform.infrastructure import models_registry  # noqa: F401  (all tables known to the ORM)
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker, is_outage
 from voice_platform.integrations.resolve import (
@@ -67,7 +73,7 @@ from voice_platform.integrations.resolve import (
 )
 from voice_platform.integrations.service import messaging_for
 from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
-from voice_platform.providers.embeddings.factory import build_embedding_provider
+from voice_platform.providers.embeddings.factory import build_embedding_provider, min_similarity
 from voice_platform.providers.llm.factory import build_llm_provider, preload_llm_provider
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
 from voice_platform.runtime.llm import Usage
@@ -82,6 +88,7 @@ from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
 from voice_platform.usage.costing import CallCost, PriceBook, call_usage, transport_provider
 from voice_platform.usage.limits import Limits
+from voice_platform.usage.spending import book_for, llm_lines
 from voice_platform.voice.background import BackgroundGate
 from voice_platform.voice.clips import CLIP_TEXT, Clip, clip_audio
 from voice_platform.voice.listening import TurnEnd, answers_early, is_echo, means_go_on
@@ -314,6 +321,7 @@ def speech_used(model_usage: list[Any]) -> tuple[float, int]:
 def call_cost(
     settings: Settings,
     book: PriceBook,
+    services: Services = Services(),  # noqa: B008  (frozen)
     *,
     channel: str,
     duration_seconds: float,
@@ -323,29 +331,13 @@ def call_cost(
 ) -> CallCost:
     """What the call used, priced from the book in effect at `at`."""
     stt_seconds, tts_chars = speech_used(model_usage)
-    tier_model = {
-        "fast": settings.llm_model_fast,
-        "balanced": settings.llm_model_balanced,
-        "deep": settings.llm_model_deep,
-    }
-    llm_lines = [
-        (
-            settings.llm_provider,
-            tier_model.get(tier) or tier,
-            u.input_tokens,
-            u.cache_read_tokens,
-            u.cache_write_tokens,
-            u.output_tokens,
-        )
-        for tier, u in usage_by_tier.items()
-    ]
     lines = call_usage(
         duration_seconds=duration_seconds,
         channel=channel,
         transport=transport_provider(settings.livekit_url),
-        stt=(*stt_identity(settings), stt_seconds),
-        tts=(*tts_identity(settings), tts_chars),
-        llm=llm_lines,
+        stt=(*stt_identity(settings, services.listen), stt_seconds),
+        tts=(*tts_identity(services.speak), tts_chars),
+        llm=llm_lines(settings, services.think, usage_by_tier),
     )
     return book.price(lines, at)
 
@@ -382,7 +374,9 @@ def recording_key(loaded: LoadedCall) -> str:
     return f"{loaded.organization_id.hex}/{loaded.call_id.hex}.ogg"
 
 
-def _knowledge_service(settings: Settings, sm: Any, loaded: LoadedCall) -> dict[str, Any]:
+def _knowledge_service(
+    settings: Settings, services: Services, sm: Any, loaded: LoadedCall
+) -> dict[str, Any]:
     """Knowledge lookups for this call, if the agent version uses any knowledge bases."""
     kb_ids = []
     for raw in loaded.config.knowledge_base_ids:
@@ -394,8 +388,8 @@ def _knowledge_service(settings: Settings, sm: Any, loaded: LoadedCall) -> dict[
         return {}
     retriever = KnowledgeRetriever(
         sm,
-        build_embedding_provider(settings),
-        min_similarity=settings.effective_min_similarity,
+        build_embedding_provider(settings, services.search),
+        min_similarity=min_similarity(settings, services.search),
     )
     return {"knowledge": CallKnowledge(retriever, loaded.organization_id, kb_ids)}
 
@@ -553,6 +547,7 @@ async def entrypoint(ctx: JobContext) -> None:
         await engine.dispose()
         ctx.shutdown(reason=end_reason)
 
+    trouble = TroubleLog(sm)  # with online services, for the operator
     telephony = LiveKitProvider(settings)
     if loaded.direction == "outbound":
         if not loaded.outbound_trunk_id or not loaded.to_number:
@@ -584,8 +579,13 @@ async def entrypoint(ctx: JobContext) -> None:
             "outbound_answered", ring_seconds=round(time.perf_counter() - dial_started, 1)
         )
     try:
-        runtime, llm_provider = await _build_runtime(settings, sm, loaded, recorder)
-        session = _build_session(ctx, settings, loaded)
+        services = await _while_database_returns(lambda: load_services(sm, settings, trouble))
+        session = _build_session(ctx, settings, services, loaded)
+        runtime, llm_provider = await _build_runtime(settings, services, sm, loaded, recorder)
+    except NotConnectedError as exc:
+        log.error("worker.service_not_connected", job=str(exc), call_id=str(loaded.call_id))
+        await give_up("not_set_up", apologise=True)
+        return
     except Exception:
         log.exception("worker.setup_failed", call_id=str(loaded.call_id))
         await give_up("setup_failed", apologise=True)
@@ -609,7 +609,8 @@ async def entrypoint(ctx: JobContext) -> None:
         try:
             cost = call_cost(
                 settings,
-                PriceBook.load(settings.price_book_path),
+                book_for(settings, services),
+                services,
                 channel=loaded.channel,
                 duration_seconds=time.monotonic() - started["at"],
                 model_usage=list(session.usage.model_usage),
@@ -651,6 +652,7 @@ async def entrypoint(ctx: JobContext) -> None:
             close = getattr(llm_provider, "aclose", None)
             if close is not None:
                 await close()
+            await trouble.flush()
             await engine.dispose()
 
     ctx.add_shutdown_callback(on_shutdown)
@@ -942,7 +944,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
 
 async def _build_runtime(
-    settings: Settings, sm: Any, loaded: LoadedCall, recorder: CallRecorder
+    settings: Settings, services: Services, sm: Any, loaded: LoadedCall, recorder: CallRecorder
 ) -> tuple[CallSession, Any]:
     """The conversation for this call, with the tools and systems this business uses."""
     integrations = await _while_database_returns(
@@ -957,7 +959,7 @@ async def _build_runtime(
         {t.name for t in (*PLATFORM_TOOLS, *own)},
     )
     registry = ToolRegistry([*PLATFORM_TOOLS, *own, *external])
-    llm_provider = build_llm_provider(settings)
+    llm_provider = build_llm_provider(settings, services.think)
     warm_up = getattr(llm_provider, "warm_up", None)
     if warm_up is not None:
         # A local model may be unloaded; load it while the greeting plays, not on turn one.
@@ -982,18 +984,20 @@ async def _build_runtime(
                 sm, loaded.organization_id, loaded.config, integrations, app=settings, box=box
             ),
             "messaging": messaging_for(sm, box, loaded.organization_id, integrations),
-            **_knowledge_service(settings, sm, loaded),
+            **_knowledge_service(settings, services, sm, loaded),
         },
         reply_budget_seconds=settings.llm_reply_budget_seconds,
     )
     return runtime, llm_provider
 
 
-def _build_session(ctx: JobContext, settings: Settings, loaded: LoadedCall) -> AgentSession[Any]:
+def _build_session(
+    ctx: JobContext, settings: Settings, services: Services, loaded: LoadedCall
+) -> AgentSession[Any]:
     adv = loaded.config.advanced
     return AgentSession(
-        stt=build_stt(settings, loaded.config),
-        tts=build_tts(settings, loaded.config),
+        stt=build_stt(settings, loaded.config, services.listen),
+        tts=build_tts(settings, loaded.config, services.speak),
         vad=ctx.proc.userdata["vad"],
         llm=_RuntimeDrivenLLM(),
         turn_handling=TurnHandlingOptions(

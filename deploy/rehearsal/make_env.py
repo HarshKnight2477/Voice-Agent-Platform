@@ -51,7 +51,8 @@ def main() -> None:
         "APP_DB_PASSWORD": secret(),
         "REDIS_PASSWORD": secret(),
         "BACKUP_PASSPHRASE": secret(),
-        "OPERATOR_EMAIL": "operator@localhost",
+        "OPERATOR_EMAIL": "operator@example.com",
+        "SIGNUP": "open",  # so the browser tests can make accounts
         "EMAIL_PROVIDER": "smtp",
         "SMTP_HOST": HOST,
         "SMTP_PORT": "2525",

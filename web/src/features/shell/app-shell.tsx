@@ -1,10 +1,11 @@
 "use client";
 
-import { BarChart3, BookOpen, Bot, CalendarCheck, Home, LogOut, Menu, Phone, PhoneCall, Plug, X } from "lucide-react";
+import { BarChart3, BookOpen, Bot, CalendarCheck, Home, LogOut, Menu, Phone, PhoneCall, Plug, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
+import { ConfirmEmail } from "@/features/auth/confirm-email";
 import { useMe, useSignOut } from "@/features/auth/session";
 import { ThemeToggle } from "@/features/shell/theme-toggle";
 import { cn } from "@/lib/cn";
@@ -20,11 +21,16 @@ const NAV = [
   { href: "/integrations", label: "Integrations", icon: Plug },
 ];
 
+// Only for whoever runs the platform.
+const OPERATOR_NAV = { href: "/ai-services", label: "AI services", icon: Sparkles };
+
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
+  const { data: me } = useMe();
+  const items = me?.is_operator ? [...NAV, OPERATOR_NAV] : NAV;
   return (
     <nav aria-label="Main" className="space-y-0.5">
-      {NAV.map(({ href, label, icon: Icon }) => {
+      {items.map(({ href, label, icon: Icon }) => {
         const active = path === href || path.startsWith(`${href}/`);
         return (
           <Link
@@ -141,7 +147,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <main id="main" className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-10 md:py-10">{children}</div>
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-10 md:py-10">
+          {me.must_confirm_email && <ConfirmEmail email={me.email} />}
+          {children}
+        </div>
       </main>
     </div>
   );

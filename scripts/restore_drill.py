@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -146,8 +147,10 @@ class Server:
         command = ("exec", "-T", "postgres", "psql", "-XAtq", "-U", "voice", "-d", "voice_platform")
         return self.compose(*command, stdin=query).stdout
 
-    def python(self, code: str, *args: str) -> str:
-        return self.compose("exec", "-T", "api", "python", "-", *args, stdin=code).stdout.strip()
+    def python(self, code: str, *args: str, owner: bool = False) -> str:
+        """In the API's container, or as the database's owner, which the API can't be."""
+        where = ("run", "--rm", "-T", "--no-deps", "migrate") if owner else ("exec", "-T", "api")
+        return self.compose(*where, "python", "-", *args, stdin=code).stdout.strip()
 
     def contents(self) -> dict[str, str]:
         files = "cd /files && find . -type f -exec sha256sum {} + | sort -k2"
@@ -190,6 +193,18 @@ def write_env(target: Path) -> None:
         f.write("APP_IMAGE=voice-platform-app:drill\nWEB_IMAGE=voice-platform-web:drill\n")
 
 
+def emailed_token() -> str:
+    """From the link in the newest account email."""
+    for _ in range(30):
+        mail = (DRILL / "mail.log").read_text("utf-8")
+        mail = mail.replace("=\n", "").replace("=3D", "=")  # quoted-printable
+        found = re.findall(r"verify-email\?token=([\w-]+)", mail)
+        if found:
+            return str(found[-1])
+        time.sleep(1)
+    raise SystemExit("no email came")
+
+
 def fill(server: Server) -> None:
     with httpx.Client(base_url="https://localhost/api/v1", verify=False, timeout=60) as c:  # noqa: S501
 
@@ -201,6 +216,7 @@ def fill(server: Server) -> None:
         names = {"full_name": "Drill Owner", "organization_name": "Drill Dhaba"}
         me = post("/auth/signup", json={"email": EMAIL, "password": PASSWORD, **names})
         c.headers["x-csrf-token"] = me["csrf_token"]
+        c.post("/auth/verify-email", json={"token": emailed_token()}).raise_for_status()
         org = c.get("/organizations/current").json()["id"]
         agent = post("/agents", json={"name": "Asha"})["id"]
         version = post(f"/agents/{agent}/versions", json={})["id"]
@@ -232,7 +248,7 @@ def use(server: Server) -> None:
         check("the agent's documents can be searched", "240 rupees" in r.text, r.text[:80])
         r = c.post("/agents", json={"name": "Made after the restore"})
         check("new things can be saved", r.status_code == 201, str(r.status_code))
-    check("stored passwords can be read", server.python(READ_SECRET) == SIP_PASSWORD)
+    check("stored passwords can be read", server.python(READ_SECRET, owner=True) == SIP_PASSWORD)
 
 
 def drill() -> None:

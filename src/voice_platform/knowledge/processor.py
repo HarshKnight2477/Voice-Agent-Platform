@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -18,8 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.knowledge.models import KnowledgeChunk, KnowledgeDocument, KnowledgeJob
-from voice_platform.knowledge.parsing import ParseError, chunk_sections, parse
+from voice_platform.knowledge.parsing import ParseError, chunk_sections
 from voice_platform.knowledge.ports import EmbeddingError, EmbeddingProvider, FileStore
+from voice_platform.knowledge.reader import read_document
 from voice_platform.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -86,8 +88,8 @@ async def process_job(
 
     try:
         data = await store.get(key)
-        sections = await asyncio.to_thread(parse, ctype, data)
-        chunks = chunk_sections(sections)[:MAX_CHUNKS]
+        sections = await read_document(ctype, data)
+        chunks = (await asyncio.to_thread(chunk_sections, sections))[:MAX_CHUNKS]
         to_embed = [c for c in chunks if not c.flagged]
         vectors = await embedder.embed(
             [f"{c.heading}\n{c.text}" if c.heading else c.text for c in to_embed], "document"
@@ -184,14 +186,15 @@ async def run_once(
 async def run_worker(
     sm: async_sessionmaker[AsyncSession],
     store: FileStore,
-    embedder: EmbeddingProvider,
+    embedder: Callable[[], Awaitable[EmbeddingProvider]],
     stop: asyncio.Event,
     idle_seconds: float = 2.0,
 ) -> None:
-    log.info("knowledge.worker_started", model=embedder.model_id)
+    """embedder: asked before every document, because the model can be changed meanwhile."""
+    log.info("knowledge.worker_started")
     while not stop.is_set():
         try:
-            found = await run_once(sm, store, embedder)
+            found = await run_once(sm, store, await embedder())
         except Exception as exc:  # database briefly unavailable, etc.
             log.error("knowledge.worker_error", error=type(exc).__name__)
             found = False

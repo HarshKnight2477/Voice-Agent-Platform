@@ -47,6 +47,28 @@
     }
    }
   },
+  "/api/v1/auth/signup-options": {
+   "get": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Signup Options",
+    "description": "Who can create an account, for the sign-up page.",
+    "operationId": "signup_options_api_v1_auth_signup_options_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SignupOptions"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/auth/signup": {
    "post": {
     "tags": [
@@ -251,6 +273,7 @@
      "auth"
     ],
     "summary": "Verify Email",
+    "description": "Only while signed in as the account the link was sent for.",
     "operationId": "verify_email_api_v1_auth_verify_email_post",
     "requestBody": {
      "content": {
@@ -272,6 +295,31 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/verify-email/resend": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Resend Verification",
+    "operationId": "resend_verification_api_v1_auth_verify_email_resend_post",
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object",
+         "title": "Response Resend Verification Api V1 Auth Verify Email Resend Post"
         }
        }
       }
@@ -3502,6 +3550,7 @@
      "voices"
     ],
     "summary": "List Voices",
+    "description": "The voices of the service that speaks for the platform right now.",
     "operationId": "list_voices_api_v1_voices_get",
     "responses": {
      "200": {
@@ -3527,7 +3576,7 @@
      "voices"
     ],
     "summary": "Preview Voice",
-    "description": "A short sample in this voice (WAV). Text is capped, and the API's per-user rate\nlimit applies, so this can't be used as a free speech service.",
+    "description": "A short sample in this voice (WAV). Text is capped and samples per hour are limited, so\nthis can't be used as a free speech service.",
     "operationId": "preview_voice_api_v1_voices__voice_id__preview_post",
     "parameters": [
      {
@@ -4031,6 +4080,404 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/CurrentUsage"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/platform/services": {
+   "get": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Get Services",
+    "operationId": "get_services_api_v1_platform_services_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ServicesOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/platform/connections/{vendor}": {
+   "put": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Save Connection",
+    "description": "Save a key, if the service accepts it. A new address always needs the key again, so a\nkey can't be sent somewhere else by changing only the address.",
+    "operationId": "save_connection_api_v1_platform_connections__vendor__put",
+    "parameters": [
+     {
+      "name": "vendor",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Vendor"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ConnectionIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConnectionSaved"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Delete Connection",
+    "operationId": "delete_connection_api_v1_platform_connections__vendor__delete",
+    "parameters": [
+     {
+      "name": "vendor",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Vendor"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/platform/connections/{vendor}/models": {
+   "get": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Connection Models",
+    "description": "What the service says it has, to pick from.",
+    "operationId": "connection_models_api_v1_platform_connections__vendor__models_get",
+    "parameters": [
+     {
+      "name": "vendor",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Vendor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "title": "Response Connection Models Api V1 Platform Connections  Vendor  Models Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/platform/services/{job}/test": {
+   "post": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Test Service",
+    "description": "Try a service out without using it for calls. Costs a fraction of a cent.",
+    "operationId": "test_service_api_v1_platform_services__job__test_post",
+    "parameters": [
+     {
+      "name": "job",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "enum": [
+        "listen",
+        "speak",
+        "think",
+        "search"
+       ],
+       "type": "string",
+       "title": "Job"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ServiceIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ServiceTestOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/platform/services/{job}": {
+   "put": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Switch Service",
+    "description": "Try a service out and, if it works, use it from the next call on.",
+    "operationId": "switch_service_api_v1_platform_services__job__put",
+    "parameters": [
+     {
+      "name": "job",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "enum": [
+        "listen",
+        "speak",
+        "think",
+        "search"
+       ],
+       "type": "string",
+       "title": "Job"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ServiceIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ServiceTestOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Use Own",
+    "description": "Back to what the server has itself.",
+    "operationId": "use_own_api_v1_platform_services__job__delete",
+    "parameters": [
+     {
+      "name": "job",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "enum": [
+        "listen",
+        "speak",
+        "think",
+        "search"
+       ],
+       "type": "string",
+       "title": "Job"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/platform/settings": {
+   "get": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Get Platform Settings",
+    "operationId": "get_platform_settings_api_v1_platform_settings_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlatformSettingsOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "Save Platform Settings",
+    "operationId": "save_platform_settings_api_v1_platform_settings_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlatformSettingsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlatformSettingsOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/platform/events": {
+   "get": {
+    "tags": [
+     "platform"
+    ],
+    "summary": "List Events",
+    "description": "The last changes on this page.",
+    "operationId": "list_events_api_v1_platform_events_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/EventOut"
+         },
+         "type": "array",
+         "title": "Response List Events Api V1 Platform Events Get"
         }
        }
       }
@@ -5667,6 +6114,117 @@
     ],
     "title": "ChunkOut"
    },
+   "ConnectionIn": {
+    "properties": {
+     "api_key": {
+      "type": "string",
+      "maxLength": 500,
+      "format": "password",
+      "title": "Api Key",
+      "writeOnly": true
+     },
+     "base_url": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 300
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Url"
+     }
+    },
+    "type": "object",
+    "required": [
+     "api_key"
+    ],
+    "title": "ConnectionIn"
+   },
+   "ConnectionOut": {
+    "properties": {
+     "key_hint": {
+      "type": "string",
+      "title": "Key Hint"
+     },
+     "base_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Url"
+     },
+     "trouble": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "key_refused",
+         "no_credit",
+         "too_busy"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trouble"
+     },
+     "trouble_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trouble At"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Updated At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key_hint",
+     "base_url",
+     "trouble",
+     "trouble_at",
+     "updated_at"
+    ],
+    "title": "ConnectionOut"
+   },
+   "ConnectionSaved": {
+    "properties": {
+     "key_hint": {
+      "type": "string",
+      "title": "Key Hint"
+     },
+     "models": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Models",
+      "description": "What the service says it has; can be empty"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key_hint",
+     "models"
+    ],
+    "title": "ConnectionSaved"
+   },
    "CurrentUsage": {
     "properties": {
      "month_start": {
@@ -6120,6 +6678,36 @@
     ],
     "title": "EscalationTrigger"
    },
+   "EventOut": {
+    "properties": {
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "actor": {
+      "type": "string",
+      "title": "Actor"
+     },
+     "action": {
+      "type": "string",
+      "title": "Action"
+     },
+     "details": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Details"
+     }
+    },
+    "type": "object",
+    "required": [
+     "created_at",
+     "actor",
+     "action",
+     "details"
+    ],
+    "title": "EventOut"
+   },
    "Expectations": {
     "properties": {
      "outcome": {
@@ -6446,6 +7034,77 @@
     ],
     "title": "InvitationOut"
    },
+   "JobOut": {
+    "properties": {
+     "job": {
+      "type": "string",
+      "enum": [
+       "listen",
+       "speak",
+       "think",
+       "search"
+      ],
+      "title": "Job"
+     },
+     "vendor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Vendor",
+      "description": "None: the server's own"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "own": {
+      "type": "string",
+      "title": "Own",
+      "description": "What the server has itself; \"none\" = nothing"
+     },
+     "ready": {
+      "type": "boolean",
+      "title": "Ready"
+     },
+     "voices": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Voices"
+     },
+     "prices": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Prices"
+     }
+    },
+    "type": "object",
+    "required": [
+     "job",
+     "vendor",
+     "model",
+     "own",
+     "ready",
+     "voices",
+     "prices"
+    ],
+    "title": "JobOut"
+   },
    "KnowledgeBaseCreate": {
     "properties": {
      "name": {
@@ -6684,6 +7343,16 @@
       "type": "boolean",
       "title": "Email Verified"
      },
+     "must_confirm_email": {
+      "type": "boolean",
+      "title": "Must Confirm Email",
+      "description": "Nothing can be changed until the address is confirmed (hosted servers)"
+     },
+     "is_operator": {
+      "type": "boolean",
+      "title": "Is Operator",
+      "description": "Runs the platform: can open the AI services page"
+     },
      "active_organization_id": {
       "anyOf": [
        {
@@ -6731,6 +7400,8 @@
      "email",
      "full_name",
      "email_verified",
+     "must_confirm_email",
+     "is_operator",
      "active_organization_id",
      "role",
      "permissions",
@@ -6852,6 +7523,29 @@
      "created_at"
     ],
     "title": "MessageOut"
+   },
+   "ModelOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "note": {
+      "type": "string",
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "note"
+    ],
+    "title": "ModelOut"
    },
    "NumberCreate": {
     "properties": {
@@ -7488,6 +8182,83 @@
     "type": "object",
     "title": "Personality"
    },
+   "PlatformSettingsIn": {
+    "properties": {
+     "signup": {
+      "type": "string",
+      "enum": [
+       "open",
+       "listed",
+       "closed"
+      ],
+      "title": "Signup"
+     },
+     "signup_allowed": {
+      "items": {
+       "type": "string",
+       "maxLength": 254
+      },
+      "type": "array",
+      "maxItems": 500,
+      "title": "Signup Allowed"
+     },
+     "calls_at_once": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 0.0,
+      "title": "Calls At Once",
+      "description": "Of all businesses; 0 = no limit"
+     }
+    },
+    "type": "object",
+    "required": [
+     "signup",
+     "signup_allowed",
+     "calls_at_once"
+    ],
+    "title": "PlatformSettingsIn"
+   },
+   "PlatformSettingsOut": {
+    "properties": {
+     "signup": {
+      "type": "string",
+      "enum": [
+       "open",
+       "listed",
+       "closed"
+      ],
+      "title": "Signup"
+     },
+     "signup_allowed": {
+      "items": {
+       "type": "string",
+       "maxLength": 254
+      },
+      "type": "array",
+      "maxItems": 500,
+      "title": "Signup Allowed"
+     },
+     "calls_at_once": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 0.0,
+      "title": "Calls At Once",
+      "description": "Of all businesses; 0 = no limit"
+     },
+     "calls_now": {
+      "type": "integer",
+      "title": "Calls Now"
+     }
+    },
+    "type": "object",
+    "required": [
+     "signup",
+     "signup_allowed",
+     "calls_at_once",
+     "calls_now"
+    ],
+    "title": "PlatformSettingsOut"
+   },
    "PreviewRequest": {
     "properties": {
      "text": {
@@ -7981,6 +8752,135 @@
     ],
     "title": "SearchRequest"
    },
+   "ServiceIn": {
+    "properties": {
+     "vendor": {
+      "type": "string",
+      "maxLength": 32,
+      "title": "Vendor"
+     },
+     "model": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Model"
+     },
+     "voices": {
+      "items": {
+       "type": "string",
+       "maxLength": 100,
+       "minLength": 1
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Voices"
+     },
+     "prices": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "number",
+         "maximum": 10000.0,
+         "minimum": 0.0
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "type": "object",
+      "title": "Prices"
+     }
+    },
+    "type": "object",
+    "required": [
+     "vendor",
+     "model"
+    ],
+    "title": "ServiceIn"
+   },
+   "ServiceTestOut": {
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "title": "Ok"
+     },
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seconds"
+     },
+     "detail": {
+      "type": "string",
+      "title": "Detail"
+     },
+     "sound": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sound",
+      "description": "A spoken sample: base64 WAV"
+     },
+     "switched": {
+      "type": "boolean",
+      "title": "Switched",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "ok",
+     "message",
+     "seconds",
+     "detail",
+     "sound"
+    ],
+    "title": "ServiceTestOut"
+   },
+   "ServicesOut": {
+    "properties": {
+     "vendors": {
+      "items": {
+       "$ref": "#/components/schemas/VendorOut"
+      },
+      "type": "array",
+      "title": "Vendors"
+     },
+     "jobs": {
+      "items": {
+       "$ref": "#/components/schemas/JobOut"
+      },
+      "type": "array",
+      "title": "Jobs"
+     },
+     "can_call": {
+      "type": "boolean",
+      "title": "Can Call"
+     }
+    },
+    "type": "object",
+    "required": [
+     "vendors",
+     "jobs",
+     "can_call"
+    ],
+    "title": "ServicesOut"
+   },
    "SessionInfo": {
     "properties": {
      "id": {
@@ -8056,6 +8956,24 @@
     ],
     "title": "SessionResponse"
    },
+   "SignupOptions": {
+    "properties": {
+     "signup": {
+      "type": "string",
+      "enum": [
+       "open",
+       "listed",
+       "closed"
+      ],
+      "title": "Signup"
+     }
+    },
+    "type": "object",
+    "required": [
+     "signup"
+    ],
+    "title": "SignupOptions"
+   },
    "SignupRequest": {
     "properties": {
      "email": {
@@ -8075,18 +8993,37 @@
       "title": "Full Name"
      },
      "organization_name": {
-      "type": "string",
-      "maxLength": 200,
-      "minLength": 2,
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200,
+        "minLength": 2
+       },
+       {
+        "type": "null"
+       }
+      ],
       "title": "Organization Name"
+     },
+     "invitation_token": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200,
+        "minLength": 40
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Invitation Token"
      }
     },
     "type": "object",
     "required": [
      "email",
      "password",
-     "full_name",
-     "organization_name"
+     "full_name"
     ],
     "title": "SignupRequest"
    },
@@ -8854,6 +9791,104 @@
      "type"
     ],
     "title": "ValidationError"
+   },
+   "VendorJobOut": {
+    "properties": {
+     "job": {
+      "type": "string",
+      "enum": [
+       "listen",
+       "speak",
+       "think",
+       "search"
+      ],
+      "title": "Job"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/ModelOut"
+      },
+      "type": "array",
+      "title": "Models"
+     },
+     "any_model": {
+      "type": "boolean",
+      "title": "Any Model",
+      "description": "Another model of this service may be typed in"
+     },
+     "limit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Limit",
+      "description": "What a normal account of this service allows"
+     }
+    },
+    "type": "object",
+    "required": [
+     "job",
+     "models",
+     "any_model",
+     "limit"
+    ],
+    "title": "VendorJobOut"
+   },
+   "VendorOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "about": {
+      "type": "string",
+      "title": "About"
+     },
+     "key_url": {
+      "type": "string",
+      "title": "Key Url"
+     },
+     "needs_address": {
+      "type": "boolean",
+      "title": "Needs Address"
+     },
+     "jobs": {
+      "items": {
+       "$ref": "#/components/schemas/VendorJobOut"
+      },
+      "type": "array",
+      "title": "Jobs"
+     },
+     "connection": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ConnectionOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "about",
+     "key_url",
+     "needs_address",
+     "jobs",
+     "connection"
+    ],
+    "title": "VendorOut"
    },
    "Verbosity": {
     "type": "string",

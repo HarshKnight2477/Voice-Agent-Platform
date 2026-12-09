@@ -1,14 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, newBusiness, test } from "./account";
 
 // Scripted test calls against a saved version, run by the API's test runner on the local model.
 test("a business adds suggested tests, writes its own, and runs them against a version", async ({ page }) => {
   test.setTimeout(420_000);
-  await page.goto("/sign-up");
-  await page.getByLabel("Your name").fill("Test Writer");
-  await page.getByLabel("Business name").fill("Dosa Corner");
-  await page.getByLabel("Email").fill(`e2e-tests-${Date.now()}@example.com`);
-  await page.getByLabel("Password").fill("a-long-e2e-password-1");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await newBusiness(page, "Test Writer", "Dosa Corner");
 
   await page.getByText("Restaurant Receptionist").click();
   await page.getByRole("button", { name: "Continue" }).click();

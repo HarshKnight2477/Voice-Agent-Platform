@@ -4,6 +4,9 @@ import "./globals.css";
 import { BRAND } from "@/lib/brand";
 import { Providers } from "@/lib/providers";
 
+// Every page is made per request, because its scripts carry that request's nonce (middleware.ts).
+export const dynamic = "force-dynamic";
+
 const body = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-body" });
 const display = Fraunces({ subsets: ["latin"], variable: "--font-display", axes: ["opsz"] });
 

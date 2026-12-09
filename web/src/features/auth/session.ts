@@ -24,6 +24,15 @@ export function useMe() {
   });
 }
 
+/** Who can create an account here: anyone, people on a list, or only invited people. */
+export function useSignupOptions() {
+  return useQuery({
+    queryKey: ["signup-options"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/auth/signup-options")),
+    staleTime: 60_000,
+  });
+}
+
 export function can(me: Me | null | undefined, permission: string): boolean {
   return Boolean(me?.permissions.includes(permission as Me["permissions"][number]));
 }

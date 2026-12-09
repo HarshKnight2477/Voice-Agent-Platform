@@ -18,7 +18,15 @@ from voice_platform.agent_tests.worker import enqueue
 from voice_platform.agents import service
 from voice_platform.agents.config_schema import AgentConfig
 from voice_platform.agents.models import AgentConfiguration, AgentVersion
-from voice_platform.api.dependencies import AppSettings, AuthContext, Meta, SessionMaker, require
+from voice_platform.api.dependencies import (
+    AppSettings,
+    AuthContext,
+    Limiter,
+    Meta,
+    SessionMaker,
+    rate_limit,
+    require,
+)
 from voice_platform.api.errors import AppError
 from voice_platform.audit.models import AuditLog
 from voice_platform.calls.service import CallSetupError, check_allowance
@@ -258,8 +266,10 @@ async def start_test_run(
     sm: SessionMaker,
     meta: Meta,
     settings: AppSettings,
+    limiter: Limiter,
     ctx: AuthContext = require(Permission.AGENTS_WRITE),
 ) -> TestRunOut:
+    await rate_limit(limiter, f"test_runs:{ctx.organization_id}", limit=30, window_seconds=3600)
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         try:
             await check_allowance(s, ctx.organization_id, Limits.from_settings(settings))

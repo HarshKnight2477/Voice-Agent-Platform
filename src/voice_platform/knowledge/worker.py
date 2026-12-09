@@ -10,10 +10,11 @@ import asyncio
 import contextlib
 import signal
 
+from voice_platform.connections.live import LiveEmbedder
+from voice_platform.connections.service import LiveServices
 from voice_platform.infrastructure import models_registry  # noqa: F401
 from voice_platform.infrastructure.database import create_engine, create_sessionmaker
 from voice_platform.knowledge.processor import run_worker
-from voice_platform.providers.embeddings.factory import build_embedding_provider
 from voice_platform.providers.storage.local import LocalFileStore
 from voice_platform.shared.config import get_settings
 from voice_platform.shared.logging import configure_logging
@@ -29,10 +30,11 @@ async def _main() -> None:
         with contextlib.suppress(NotImplementedError):  # not available on Windows
             loop.add_signal_handler(sig, stop.set)
     try:
+        sm = create_sessionmaker(engine)
         await run_worker(
-            create_sessionmaker(engine),
+            sm,
             LocalFileStore(settings.knowledge_dir),
-            build_embedding_provider(settings),
+            LiveEmbedder(LiveServices(sm, settings), settings),
             stop,
         )
     finally:

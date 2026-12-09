@@ -20,6 +20,7 @@ from voice_platform.api.dependencies import (
 )
 from voice_platform.api.errors import AppError
 from voice_platform.audit.models import AuditLog
+from voice_platform.connections.service import is_operator
 from voice_platform.identity.models import User
 from voice_platform.identity.tokens import csrf_token_for
 from voice_platform.infrastructure.database import tenant_transaction
@@ -42,6 +43,10 @@ class MeResponse(BaseModel):
     email: str
     full_name: str
     email_verified: bool
+    must_confirm_email: bool = Field(
+        description="Nothing can be changed until the address is confirmed (hosted servers)"
+    )
+    is_operator: bool = Field(description="Runs the platform: can open the AI services page")
     active_organization_id: uuid.UUID | None
     role: Role | None
     permissions: list[Permission]
@@ -95,7 +100,9 @@ async def me(
         user_id=user.id,
         email=user.email,
         full_name=user.full_name,
-        email_verified=user.email_verified_at is not None,
+        email_verified=session.email_confirmed,
+        must_confirm_email=settings.hosted and not session.email_confirmed,
+        is_operator=session.email_confirmed and is_operator(settings, session.email),
         active_organization_id=active.organization_id if active else None,
         role=active.role if active else None,
         permissions=sorted(permissions_for(active.role)) if active else [],

@@ -3,8 +3,21 @@
 # For an uptime monitor: /healthz (API, database, Redis) and /healthz/calls (the agent worker
 # is connected and can take calls) answer 200 when all is well. Nothing else internal is routed.
 
+{
+	servers {
+		timeouts {
+			# Nobody keeps connections busy by sending very slowly.
+			read_header 10s
+			read_body 5m
+		}
+	}
+}
+
 {$APP_DOMAIN} {
 	encode zstd gzip
+	request_body {
+		max_size 50MB # the API itself allows much less
+	}
 
 	handle /api/* {
 		reverse_proxy api:8000

@@ -116,7 +116,9 @@ function KnowledgeBaseCard({ id, name, canWrite }: { id: string; name: string; c
         });
         if (!res.ok) {
           const problem = await res.json().catch(() => ({}));
-          throw new ApiError(res.status, { code: problem.code ?? "error", title: problem.title ?? "Upload failed.", detail: problem.detail });
+          // Far too large: the connection is closed before the API's own answer arrives.
+          const failed = file.size > 10 * 1024 ** 2 ? `${file.name} is too large.` : "Upload failed.";
+          throw new ApiError(res.status, { code: problem.code ?? "error", title: problem.title ?? failed, detail: problem.detail });
         }
       });
     }

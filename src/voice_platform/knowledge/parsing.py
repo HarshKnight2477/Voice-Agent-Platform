@@ -10,10 +10,12 @@ from __future__ import annotations
 import csv
 import io
 import re
+import zipfile
 from dataclasses import dataclass
 
 MAX_PAGES = 300
 MAX_CSV_ROWS = 5000
+MAX_UNPACKED = 100 * 1024**2  # a .docx is a zip: a tiny one can hold gigabytes
 
 # Supported types: extension -> content type.
 CONTENT_TYPES = {
@@ -110,6 +112,9 @@ def _pdf(data: bytes) -> list[Section]:
 def _docx(data: bytes) -> list[Section]:
     from docx import Document
 
+    with zipfile.ZipFile(io.BytesIO(data)) as z:  # never unpacks more than it says here
+        if sum(part.file_size for part in z.infolist()) > MAX_UNPACKED:
+            raise ParseError("The file is too large once unpacked.")
     doc = Document(io.BytesIO(data))
     sections: list[Section] = []
     heading = ""

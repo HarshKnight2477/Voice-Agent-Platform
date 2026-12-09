@@ -1,13 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, newBusiness, test } from "./account";
 
 test("analytics shows a new business an empty period, and the filters work", async ({ page }) => {
-  await page.goto("/sign-up");
-  await page.getByLabel("Your name").fill("Numbers Person");
-  await page.getByLabel("Business name").fill("Count Cafe");
-  await page.getByLabel("Email").fill(`e2e-analytics-${Date.now()}@example.com`);
-  await page.getByLabel("Password").fill("a-long-e2e-password-1");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await page.waitForURL((u) => !u.pathname.includes("sign-up"));
+  await newBusiness(page, "Numbers Person", "Count Cafe");
 
   await page.goto("/home");
   await expect(page.getByText("Calls today")).toBeVisible();

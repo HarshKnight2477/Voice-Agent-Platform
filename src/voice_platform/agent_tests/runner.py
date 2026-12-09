@@ -25,7 +25,7 @@ from voice_platform.integrations.ports import (
     Slot,
     SlotQuery,
 )
-from voice_platform.runtime.llm import LLMProvider
+from voice_platform.runtime.llm import LLMProvider, Usage
 from voice_platform.runtime.outcome import call_outcome
 from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAction, TurnResult
 from voice_platform.tools.base import ToolContext
@@ -151,6 +151,7 @@ class ScenarioResult:
     checks: list[dict[str, Any]]
     input_tokens: int = 0
     output_tokens: int = 0
+    usage_by_tier: dict[str, Usage] = field(default_factory=dict)
 
     def as_json(self, scenario_id: uuid.UUID | None) -> dict[str, Any]:
         return {
@@ -210,4 +211,7 @@ async def run_scenario(
         take(await (session.handle_user_turn(line) if line.strip() else session.handle_silence()))
     t.outcome = call_outcome(session.state, transferred=transferred)
     checks = evaluate(t, expect)
-    return ScenarioResult(name, all(c["passed"] for c in checks), t, checks, tokens[0], tokens[1])
+    passed = all(c["passed"] for c in checks)
+    return ScenarioResult(
+        name, passed, t, checks, tokens[0], tokens[1], dict(session.usage_by_tier)
+    )

@@ -9,7 +9,7 @@ price is still recorded; its cost is unknown (None) and the call total is marked
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -41,6 +41,16 @@ UNIT: dict[str, str] = {
     "llm_cached_tokens": "tokens",
     "llm_cache_write_tokens": "tokens",
     "llm_output_tokens": "tokens",
+}
+
+# What a typed-in price is for: a minute, a thousand characters, a million tokens.
+UNIT_SIZE: dict[str, int] = {
+    "stt_minutes": 1,
+    "tts_characters": 1_000,
+    "llm_input_tokens": 1_000_000,
+    "llm_cached_tokens": 1_000_000,
+    "llm_cache_write_tokens": 1_000_000,
+    "llm_output_tokens": 1_000_000,
 }
 
 
@@ -123,6 +133,22 @@ class PriceBook:
                 .read_text(encoding="utf-8")
             )
         return cls.from_dict(json.loads(text))
+
+    def with_prices(self, prices: Iterable[tuple[str, str, Mapping[str, Any]]]) -> PriceBook:
+        """This book plus prices typed in for a connected service: (provider, model, US dollars
+        per unit for each kind of usage, with UNIT_SIZE units)."""
+        own = [
+            Rate(kind, provider, model, Decimal(str(usd)), UNIT_SIZE[kind], date.min)
+            for provider, model, by_kind in prices
+            for kind, usd in by_kind.items()
+        ]
+        typed = {(r.kind, r.provider, r.model) for r in own}
+        listed = [r for r in self._rates if (r.kind, r.provider, r.model) not in typed]
+        return PriceBook(self.version, [*own, *listed])
+
+    def knows(self, kind: str, provider: str, model: str, at: datetime) -> bool:
+        line = UsageLine(kind, provider, model, Decimal(1))  # type: ignore[arg-type]
+        return self.rate_for(line, at) is not None
 
     def rate_for(self, line: UsageLine, at: datetime) -> Rate | None:
         """The newest rate in effect at `at`; a rate for the exact model beats a '*' rate."""

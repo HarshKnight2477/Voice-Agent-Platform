@@ -313,6 +313,11 @@ export function VoiceSection({ config, update }: SectionProps) {
   return (
     <div className="space-y-5">
       {error && <Alert>{error}</Alert>}
+      {voices.data && voices.data.length > 0 && !voices.data.some((x) => x.id === v.voice_id) && (
+        <Alert tone="warning">
+          The voice chosen earlier isn&apos;t available any more. Callers hear the closest one until you pick another.
+        </Alert>
+      )}
       <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Voice">
         {voices.data?.map((voice) => {
           const selected = v.voice_id === voice.id;

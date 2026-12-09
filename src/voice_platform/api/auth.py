@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
-from typing import Annotated
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
 from pydantic import BaseModel, Field
 
 from voice_platform.api.dependencies import (
@@ -14,25 +14,24 @@ from voice_platform.api.dependencies import (
     SESSION_COOKIE,
     AppSettings,
     CurrentSession,
+    Limiter,
+    Mailer,
     Meta,
     SessionMaker,
-    get_email_sender,
-    get_rate_limiter,
     rate_limit,
     require_json_body,
 )
 from voice_platform.api.errors import AppError
+from voice_platform.connections.service import may_sign_up, platform_rules
 from voice_platform.identity import service
-from voice_platform.identity.email import AccountEmail, EmailSender
+from voice_platform.identity.email import AccountEmail
 from voice_platform.identity.passwords import MAX_LENGTH, WeakPasswordError
 from voice_platform.identity.tokens import csrf_token_for, hash_token
 from voice_platform.shared.config import Settings
-from voice_platform.shared.rate_limit import RateLimiter
+from voice_platform.shared.http_security import client_network
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
-Limiter = Annotated[RateLimiter, Depends(get_rate_limiter)]
-Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 JsonOnly = Depends(require_json_body)
 
 
@@ -43,7 +42,13 @@ class SignupRequest(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=MAX_LENGTH)
     full_name: str = Field(min_length=1, max_length=200)
-    organization_name: str = Field(min_length=2, max_length=200)
+    organization_name: str | None = Field(default=None, min_length=2, max_length=200)
+    # From an invitation email: join that business instead of starting one.
+    invitation_token: str | None = Field(default=None, min_length=40, max_length=200)
+
+
+class SignupOptions(BaseModel):
+    signup: Literal["open", "listed", "closed"]
 
 
 class LoginRequest(BaseModel):
@@ -120,10 +125,24 @@ def _clear_session_cookies(response: Response, settings: Settings) -> None:
 
 
 def _client_key(meta: service.RequestMeta) -> str:
-    return meta.ip or "unknown"
+    return client_network(meta.ip)
+
+
+def _confirm_email(settings: Settings, to: str, token: str) -> AccountEmail:
+    return AccountEmail(
+        to=to, kind="verify_email", link=f"{settings.public_app_url}/verify-email?token={token}"
+    )
 
 
 # ---------------------------------------------------------------- endpoints
+
+
+@router.get("/signup-options")
+async def signup_options(sm: SessionMaker, settings: AppSettings) -> SignupOptions:
+    """Who can create an account, for the sign-up page."""
+    async with sm() as s:
+        rules = await platform_rules(s, settings)
+    return SignupOptions.model_validate({"signup": rules.signup})
 
 
 @router.post("/signup", status_code=status.HTTP_201_CREATED, dependencies=[JsonOnly])
@@ -138,15 +157,42 @@ async def signup(
 ) -> SessionResponse:
     await rate_limit(limiter, f"signup:ip:{_client_key(meta)}", limit=5, window_seconds=3600)
     try:
-        result = await service.signup(
-            sm,
-            email=body.email,
-            password=body.password,
-            full_name=body.full_name,
-            organization_name=body.organization_name,
-            meta=meta,
-            session_ttl=_ttl(settings),
-        )
+        if body.invitation_token:
+            result = await service.signup_invited(
+                sm,
+                token=body.invitation_token,
+                email=body.email,
+                password=body.password,
+                full_name=body.full_name,
+                meta=meta,
+                session_ttl=_ttl(settings),
+            )
+        else:
+            async with sm() as s:
+                rules = await platform_rules(s, settings)
+            if not may_sign_up(rules, settings, body.email):
+                raise AppError(
+                    403, "signup_closed", "New accounts are by invitation only at the moment."
+                )
+            if not body.organization_name:
+                raise AppError(422, "organization_name_missing", "Enter your business's name.")
+            result = await service.signup(
+                sm,
+                email=body.email,
+                password=body.password,
+                full_name=body.full_name,
+                organization_name=body.organization_name,
+                meta=meta,
+                session_ttl=_ttl(settings),
+            )
+    except service.InvalidTokenError:
+        raise AppError(
+            400, "invalid_invitation", "This invitation is invalid or has expired."
+        ) from None
+    except service.WrongAccountError:
+        raise AppError(
+            403, "wrong_account", "This invitation was sent to a different email address."
+        ) from None
     except service.InvalidEmailError:
         raise AppError(422, "invalid_email", "That email address isn't valid.") from None
     except WeakPasswordError as exc:
@@ -154,13 +200,8 @@ async def signup(
     except service.EmailTakenError:
         raise AppError(409, "email_taken", "An account with that email already exists.") from None
 
-    await mailer.send(
-        AccountEmail(
-            to=result.email,
-            kind="verify_email",
-            link=f"{settings.public_app_url}/verify-email?token={result.verify_token}",
-        )
-    )
+    if result.verify_token:
+        await mailer.send(_confirm_email(settings, result.email, result.verify_token))
     csrf = _set_session_cookies(response, result.session.token, settings)
     return SessionResponse(
         user_id=result.session.user_id,
@@ -251,12 +292,31 @@ async def revoke_session(
 
 
 @router.post("/verify-email", status_code=status.HTTP_204_NO_CONTENT, dependencies=[JsonOnly])
-async def verify_email(body: TokenRequest, sm: SessionMaker, meta: Meta, limiter: Limiter) -> None:
-    await rate_limit(limiter, f"verify:ip:{_client_key(meta)}", limit=20, window_seconds=3600)
+async def verify_email(
+    body: TokenRequest, session: CurrentSession, sm: SessionMaker, meta: Meta, limiter: Limiter
+) -> None:
+    """Only while signed in as the account the link was sent for."""
+    await rate_limit(limiter, f"verify:user:{session.user_id}", limit=20, window_seconds=3600)
     try:
-        await service.verify_email(sm, body.token, meta)
+        await service.verify_email(sm, session.user_id, body.token, meta)
     except service.InvalidTokenError:
         raise AppError(400, "invalid_token", "This link is invalid or has expired.") from None
+
+
+@router.post("/verify-email/resend", status_code=status.HTTP_202_ACCEPTED)
+async def resend_verification(
+    session: CurrentSession,
+    sm: SessionMaker,
+    settings: AppSettings,
+    limiter: Limiter,
+    mailer: Mailer,
+) -> dict[str, str]:
+    if session.email_confirmed:
+        return {"status": "Your email address is already confirmed."}
+    await rate_limit(limiter, f"resend:user:{session.user_id}", limit=3, window_seconds=3600)
+    token = await service.new_verification_token(sm, session.user_id)
+    await mailer.send(_confirm_email(settings, session.email, token))
+    return {"status": "A new link is on its way. Only the newest link works."}
 
 
 @router.post(
@@ -264,7 +324,7 @@ async def verify_email(body: TokenRequest, sm: SessionMaker, meta: Meta, limiter
 )
 async def request_password_reset(
     body: PasswordResetRequest,
-    request: Request,
+    background: BackgroundTasks,
     sm: SessionMaker,
     settings: AppSettings,
     meta: Meta,
@@ -281,12 +341,14 @@ async def request_password_reset(
     result = await service.request_password_reset(sm, body.email, meta)
     if result is not None:
         email, token = result
-        await mailer.send(
+        # After answering: the time it takes to send would show that the account exists.
+        background.add_task(
+            mailer.send,
             AccountEmail(
                 to=email,
                 kind="reset_password",
                 link=f"{settings.public_app_url}/reset-password?token={token}",
-            )
+            ),
         )
     # Identical response whether or not the account exists.
     return {"status": "If that email has an account, a reset link is on its way."}

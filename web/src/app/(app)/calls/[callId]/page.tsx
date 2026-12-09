@@ -36,6 +36,7 @@ const END_REASON: Record<string, string> = {
   all_lines_busy: "All your lines were busy, so the caller was asked to call back",
   never_connected: "The call never connected",
   setup_failed: "The agent couldn't be started",
+  not_set_up: "The platform's AI services aren't connected yet",
   agent_error: "Something went wrong on our side",
 };
 

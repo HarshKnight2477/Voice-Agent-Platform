@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
@@ -15,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.api.errors import AppError
+from voice_platform.connections.service import LiveServices, is_operator
 from voice_platform.identity import service
 from voice_platform.identity.email import EmailSender
 from voice_platform.identity.tokens import csrf_matches
@@ -48,6 +50,14 @@ def get_rate_limiter(request: Request) -> RateLimiter:
     return limiter
 
 
+def get_services(request: Request) -> LiveServices:
+    services: LiveServices = request.app.state.services
+    return services
+
+
+ConnectedServices = Annotated[LiveServices, Depends(get_services)]
+Limiter = Annotated[RateLimiter, Depends(get_rate_limiter)]
+Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 SessionMaker = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessionmaker)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
@@ -100,9 +110,17 @@ class AuthContext:
     permissions: frozenset[Permission]
 
 
-async def auth_context(session: CurrentSession, sm: SessionMaker) -> AuthContext:
+async def auth_context(
+    request: Request, session: CurrentSession, sm: SessionMaker, settings: AppSettings
+) -> AuthContext:
     if session.organization_id is None:
         raise AppError(403, "no_organization", "Select an organization first.")
+    # Looking around is free; anything that costs money or reaches people needs an address
+    # that really belongs to this person.
+    if settings.hosted and not session.email_confirmed and request.method not in SAFE_METHODS:
+        raise AppError(
+            403, "email_not_confirmed", "Confirm your email address first: open the link we sent."
+        )
     async with tenant_transaction(sm, org_id=session.organization_id, user_id=session.user_id) as s:
         role_key = await s.scalar(
             select(Membership.role_key).where(
@@ -143,12 +161,45 @@ def require(permission: Permission) -> Any:  # returns Depends(...)
     return Depends(_check)
 
 
+# The operator decides where every caller's voice is sent: changing that needs a sign-in from
+# today, so a browser left signed in, or a stolen cookie, isn't enough for long.
+OPERATOR_SIGN_IN = timedelta(hours=12)
+
+
+async def operator_session(
+    request: Request, session: CurrentSession, settings: AppSettings
+) -> service.ActiveSession:
+    """Whoever runs the platform: the account with OPERATOR_EMAIL, once confirmed. Not a role
+    in a business, so no business owner can give it to anybody."""
+    if not (session.email_confirmed and is_operator(settings, session.email)):
+        raise AppError(403, "forbidden", "You don't have permission to do that.")
+    if (
+        request.method not in SAFE_METHODS
+        and datetime.now(UTC) - session.signed_in_at > OPERATOR_SIGN_IN
+    ):
+        raise AppError(403, "sign_in_again", "Sign out and in again before changing this.")
+    return session
+
+
+Operator = Annotated[service.ActiveSession, Depends(operator_session)]
+
+
 async def require_json_body(request: Request) -> None:
     """Unauthenticated state-changing endpoints accept JSON only. Browsers cannot send a
     cross-site JSON POST without a CORS preflight, which closes login/sign-up CSRF."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type != "application/json":
         raise AppError(415, "unsupported_media_type", "Send the request body as JSON.")
+
+
+async def calls_possible(live: ConnectedServices, settings: AppSettings) -> None:
+    """Before starting a call that could only end in an apology."""
+    if not (await live.current()).can_call(settings):
+        raise AppError(
+            503,
+            "not_set_up",
+            "Calls aren't switched on yet: the platform's AI services still have to be connected.",
+        )
 
 
 async def rate_limit(limiter: RateLimiter, key: str, *, limit: int, window_seconds: int) -> None:

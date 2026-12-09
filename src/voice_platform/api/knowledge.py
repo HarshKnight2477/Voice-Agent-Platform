@@ -19,7 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from voice_platform.agents.config_schema import AgentConfig
 from voice_platform.agents.models import Agent, AgentConfiguration
-from voice_platform.api.dependencies import AppSettings, AuthContext, Meta, SessionMaker, require
+from voice_platform.api.dependencies import (
+    AppSettings,
+    AuthContext,
+    Limiter,
+    Meta,
+    SessionMaker,
+    rate_limit,
+    require,
+)
 from voice_platform.api.errors import AppError
 from voice_platform.api.pagination import (
     DEFAULT_LIMIT,
@@ -30,6 +38,7 @@ from voice_platform.api.pagination import (
     encode_cursor,
 )
 from voice_platform.audit.models import AuditLog
+from voice_platform.calls.service import CallSetupError, check_allowance
 from voice_platform.identity.service import RequestMeta
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.knowledge import service
@@ -37,7 +46,11 @@ from voice_platform.knowledge.fetch import FetchError, fetch_page
 from voice_platform.knowledge.models import KnowledgeBase, KnowledgeChunk, KnowledgeDocument
 from voice_platform.knowledge.ports import EmbeddingError, FileStore
 from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
+from voice_platform.shared.config import Settings
+from voice_platform.shared.rate_limit import RateLimiter
 from voice_platform.tenancy.permissions import Permission
+from voice_platform.usage.limits import Limits
+from voice_platform.usage.spending import Spending
 
 router = APIRouter(prefix="/api/v1", tags=["knowledge"])
 
@@ -256,15 +269,22 @@ async def delete_knowledge_base(
 # ---------------------------------------------------------------- documents
 
 
+async def _may_read(limiter: RateLimiter, ctx: AuthContext) -> None:
+    """Reading a document costs time, and money with an online search model."""
+    await rate_limit(limiter, f"documents:{ctx.organization_id}", limit=120, window_seconds=3600)
+
+
 async def _add(
     sm: SessionMaker,
     store: FileStore,
     ctx: AuthContext,
     meta: RequestMeta,
-    max_bytes: int,
+    settings: Settings,
+    limiter: RateLimiter,
     kb_id: uuid.UUID,
     **kw: Any,
 ) -> DocumentOut:
+    await _may_read(limiter, ctx)
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         try:
             doc = await service.add_document(
@@ -273,7 +293,9 @@ async def _add(
                 org_id=ctx.organization_id,
                 user_id=ctx.user_id,
                 kb_id=kb_id,
-                max_bytes=max_bytes,
+                max_bytes=settings.knowledge_max_upload_mb * 1024**2,
+                max_documents=settings.knowledge_max_documents,
+                max_total_bytes=settings.knowledge_max_total_mb * 1024**2,
                 **kw,
             )
         except service.KnowledgeError as exc:
@@ -292,15 +314,15 @@ async def upload_document(
     meta: Meta,
     store: Store,
     settings: AppSettings,
+    limiter: Limiter,
     file: Annotated[UploadFile, File(description="PDF, DOCX, TXT, MD, CSV or HTML")],
     title: Annotated[str | None, Form(max_length=200)] = None,
     ctx: AuthContext = require(Permission.KNOWLEDGE_WRITE),
 ) -> DocumentOut:
-    max_bytes = settings.knowledge_max_upload_mb * 1024 * 1024
-    data = await file.read(max_bytes + 1)
+    data = await file.read(settings.knowledge_max_upload_mb * 1024**2 + 1)
     name = file.filename or "upload"
     return await _add(
-        sm, store, ctx, meta, max_bytes, kb_id,
+        sm, store, ctx, meta, settings, limiter, kb_id,
         source_type="upload", title=title or name, data=data, filename=name,
         content_type=file.content_type,
     )  # fmt: skip
@@ -314,6 +336,7 @@ async def add_web_page(
     meta: Meta,
     store: Store,
     settings: AppSettings,
+    limiter: Limiter,
     ctx: AuthContext = require(Permission.KNOWLEDGE_WRITE),
 ) -> DocumentOut:
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
@@ -326,7 +349,7 @@ async def add_web_page(
     except FetchError as exc:
         raise AppError(422, "fetch_failed", str(exc)) from None
     return await _add(
-        sm, store, ctx, meta, settings.knowledge_max_upload_mb * 1024 * 1024, kb_id,
+        sm, store, ctx, meta, settings, limiter, kb_id,
         source_type="url", title=body.title or page.url, data=page.data,
         content_type=page.content_type, source_url=page.url,
     )  # fmt: skip
@@ -340,10 +363,11 @@ async def add_text(
     meta: Meta,
     store: Store,
     settings: AppSettings,
+    limiter: Limiter,
     ctx: AuthContext = require(Permission.KNOWLEDGE_WRITE),
 ) -> DocumentOut:
     return await _add(
-        sm, store, ctx, meta, settings.knowledge_max_upload_mb * 1024 * 1024, kb_id,
+        sm, store, ctx, meta, settings, limiter, kb_id,
         source_type="text", title=body.title, data=body.text.encode(),
         content_type="text/markdown",
     )  # fmt: skip
@@ -440,8 +464,10 @@ async def delete_document(
 async def reindex_document(
     doc_id: uuid.UUID,
     sm: SessionMaker,
+    limiter: Limiter,
     ctx: AuthContext = require(Permission.KNOWLEDGE_WRITE),
 ) -> DocumentOut:
+    await _may_read(limiter, ctx)
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         try:
             return _doc_out(await service.reindex_document(s, doc_id))
@@ -472,10 +498,11 @@ async def search_knowledge(
     body: SearchRequest,
     sm: SessionMaker,
     retriever: Retriever,
-    settings: AppSettings,
+    limiter: Limiter,
     ctx: AuthContext = require(Permission.KNOWLEDGE_READ),
 ) -> SearchOut:
     """What the agent would find for this question."""
+    await rate_limit(limiter, f"search:{ctx.organization_id}", limit=300, window_seconds=3600)
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         try:
             await service.get_knowledge_base(s, kb_id)
@@ -488,7 +515,7 @@ async def search_knowledge(
     return SearchOut(
         hits=_hits_out(result.hits),
         latency_ms=round(result.latency_ms, 1),
-        min_similarity=settings.effective_min_similarity,
+        min_similarity=result.min_similarity,
     )
 
 
@@ -498,6 +525,8 @@ async def test_answer(
     request: Request,
     sm: SessionMaker,
     retriever: Retriever,
+    settings: AppSettings,
+    limiter: Limiter,
     ctx: AuthContext = require(Permission.AGENTS_WRITE),
 ) -> TestOut:
     """Ask an agent (its current draft) one question and see the answer and the passages it
@@ -507,7 +536,12 @@ async def test_answer(
     from voice_platform.tools.gateway import ToolGateway
     from voice_platform.tools.registry import ToolRegistry
 
+    await rate_limit(limiter, f"answers:{ctx.organization_id}", limit=120, window_seconds=3600)
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        try:
+            await check_allowance(s, ctx.organization_id, Limits.from_settings(settings))
+        except CallSetupError as exc:
+            raise AppError(exc.status, exc.code, exc.message) from None
         agent = await s.scalar(
             select(Agent).where(Agent.id == body.agent_id, Agent.status == "active")
         )
@@ -548,6 +582,8 @@ async def test_answer(
     )
     session.greeting()
     result = await session.handle_user_turn(body.question)
+    spending: Spending = request.app.state.spending
+    await spending.add(ctx.organization_id, "answer_test", thought=session.usage_by_tier)
     used = [
         SearchHitOut(
             document_id=uuid.UUID(int=0),

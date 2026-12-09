@@ -18,6 +18,7 @@ from voice_platform.api.dependencies import (
     AuthContext,
     Meta,
     SessionMaker,
+    calls_possible,
     get_rate_limiter,
     rate_limit,
     require,
@@ -58,6 +59,7 @@ from voice_platform.tenancy.permissions import Permission
 from voice_platform.usage.costing import UNIT
 from voice_platform.usage.limits import Limits
 
+CallsPossible = Depends(calls_possible)
 router = APIRouter(prefix="/api/v1", tags=["calls"])
 
 Direction = Literal["inbound", "outbound", "test"]
@@ -194,7 +196,11 @@ def _summary(c: Call, *, show_cost: bool = False) -> CallSummary:
     )
 
 
-@router.post("/agents/{agent_id}/test-calls", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/agents/{agent_id}/test-calls",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[CallsPossible],
+)
 async def start_test_call(
     agent_id: uuid.UUID,
     body: TestCallCreate,
@@ -398,7 +404,7 @@ class OutboundCallOut(BaseModel):
     status: str
 
 
-@router.post("/calls/outbound", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/calls/outbound", status_code=status.HTTP_202_ACCEPTED, dependencies=[CallsPossible])
 async def start_outbound_call(
     body: OutboundCallCreate,
     sm: SessionMaker,

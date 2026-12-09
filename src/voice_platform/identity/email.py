@@ -51,6 +51,10 @@ _SUBJECTS = {
     "usage_100": "This month's call allowance is used up",
     "backups_stopped": "Backups have stopped",
     "disk_nearly_full": "The server's disk is nearly full",
+    "service_key_refused": "An AI service refused your key",
+    "service_no_credit": "An AI service is out of credit",
+    "platform_changed": "Your platform's settings were changed",
+    "service_too_busy": "An AI service can't keep up with your calls",
 }
 _BODIES = {
     "verify_email": "Confirm your email address by opening this link:",
@@ -76,6 +80,23 @@ _BODIES = {
     "disk_nearly_full": (
         "The server's disk is at least 85% full. When it is full, calls can't be saved and the "
         "database stops. Remove old files or get a bigger disk. This is about:"
+    ),
+    "service_key_refused": (
+        "An online AI service refused your key, so calls that need it are failing. Make a new "
+        "key on the service's website and paste it on the AI services page:"
+    ),
+    "service_no_credit": (
+        "An online AI service says your account is out of credit, so calls that need it are "
+        "failing. Add credit on the service's website, or switch to another service here:"
+    ),
+    "platform_changed": (
+        "Somebody signed in as you changed the AI services, or who may sign up. If it wasn't "
+        "you, reset your password now: that signs out everybody. See what was changed:"
+    ),
+    "service_too_busy": (
+        "An online AI service refused some requests because there were too many at once. Some "
+        "callers may have waited or heard an apology. Ask the service for a higher limit, or "
+        "lower the number of calls at once here:"
     ),
 }
 

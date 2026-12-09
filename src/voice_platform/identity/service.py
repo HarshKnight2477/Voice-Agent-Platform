@@ -22,7 +22,7 @@ from voice_platform.identity import passwords
 from voice_platform.identity.models import User, UserSession, UserToken
 from voice_platform.identity.tokens import hash_token, new_token
 from voice_platform.infrastructure.database import tenant_transaction
-from voice_platform.tenancy.models import Membership, Organization
+from voice_platform.tenancy.models import Invitation, Membership, Organization
 from voice_platform.tenancy.permissions import Role
 
 VERIFY_EMAIL_TTL = timedelta(hours=48)
@@ -54,6 +54,10 @@ class NotAMemberError(AuthError):
     pass
 
 
+class WrongAccountError(AuthError):
+    """An invitation for a different email address."""
+
+
 @dataclass(frozen=True)
 class RequestMeta:
     ip: str | None
@@ -74,6 +78,9 @@ class ActiveSession:
     session_id: uuid.UUID
     user_id: uuid.UUID
     organization_id: uuid.UUID | None
+    email: str
+    email_confirmed: bool
+    signed_in_at: datetime
 
 
 def _now() -> datetime:
@@ -121,6 +128,7 @@ def _new_session_row(
     org_id: uuid.UUID | None,
     meta: RequestMeta,
     ttl: timedelta,
+    signed_in_at: datetime | None = None,
 ) -> NewSession:
     token = new_token()
     row = UserSession(
@@ -131,6 +139,7 @@ def _new_session_row(
         ip_address=meta.ip,
         user_agent=(meta.user_agent or "")[:300] or None,
         expires_at=_now() + ttl,
+        created_at=signed_in_at or _now(),
     )
     s.add(row)
     return NewSession(token, row.id, user_id, org_id)
@@ -152,7 +161,7 @@ def _new_email_token(s: AsyncSession, user_id: uuid.UUID, purpose: str, ttl: tim
 @dataclass(frozen=True)
 class SignupResult:
     session: NewSession
-    verify_token: str
+    verify_token: str | None  # None: the invitation already proved the address
     email: str
 
 
@@ -169,6 +178,7 @@ async def signup(
     """Create the user, their first organization (as OWNER) and a signed-in session."""
     email = normalize_email(email)
     passwords.check_policy(password, email=email)
+    password_hash = await passwords.hash_password(password)  # before taking a connection
     user_id, org_id = uuid.uuid4(), uuid.uuid4()
 
     async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
@@ -179,7 +189,7 @@ async def signup(
                 id=user_id,
                 email=email,
                 full_name=full_name.strip(),
-                password_hash=passwords.hash_password(password),
+                password_hash=password_hash,
             )
         )
         await s.flush()
@@ -232,23 +242,26 @@ async def login(
     try:
         email = normalize_email(email)
     except InvalidEmailError:
-        passwords.verify_password(password, None)  # same work as a real check
+        await passwords.verify_password(password, None)  # same work as a real check
         raise InvalidCredentialsError from None
 
     async with tenant_transaction(sm, org_id=None, user_id=None) as s:
         user = await s.scalar(select(User).where(User.email == email))
-        ok = passwords.verify_password(password, user.password_hash if user else None)
-        if user is None or not ok or not user.is_active or user.deleted_at is not None:
+    # Between transactions: a burst of sign-ins must not hold on to every connection.
+    ok = await passwords.verify_password(password, user.password_hash if user else None)
+    if user is None or not ok or not user.is_active or user.deleted_at is not None:
+        async with tenant_transaction(sm, org_id=None, user_id=None) as s:
             _audit(s, "user.login_failed", meta, actor=user.id if user else None)
-            raise_after = True
-        else:
-            raise_after = False
-            if user.password_hash and passwords.needs_rehash(user.password_hash):
-                user.password_hash = passwords.hash_password(password)
-    if raise_after:
         raise InvalidCredentialsError
+    if user.password_hash and passwords.needs_rehash(user.password_hash):
+        better = await passwords.hash_password(password)
+        async with tenant_transaction(sm, org_id=None, user_id=None) as s:
+            await s.execute(
+                update(User)
+                .where(User.id == user.id, User.password_hash == user.password_hash)
+                .values(password_hash=better)
+            )
 
-    assert user is not None
     async with tenant_transaction(sm, org_id=None, user_id=user.id) as s:
         first_org = await s.scalar(
             select(Membership.organization_id)
@@ -261,14 +274,84 @@ async def login(
     return session
 
 
+async def open_invitation(s: AsyncSession, org_id: uuid.UUID, token: str) -> Invitation:
+    """The invitation behind an emailed link, locked. Runs in the inviting business's context."""
+    inv = await s.scalar(
+        select(Invitation)
+        .where(
+            Invitation.token_hash == hash_token(token),
+            Invitation.organization_id == org_id,
+            Invitation.accepted_at.is_(None),
+            Invitation.revoked_at.is_(None),
+            Invitation.expires_at > _now(),
+        )
+        .with_for_update()
+    )
+    if inv is None:
+        raise InvalidTokenError
+    return inv
+
+
+def invitation_org(token: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(token.partition(".")[0])
+    except ValueError:
+        raise InvalidTokenError from None
+
+
+async def signup_invited(
+    sm: async_sessionmaker[AsyncSession],
+    *,
+    token: str,
+    email: str,
+    password: str,
+    full_name: str,
+    meta: RequestMeta,
+    session_ttl: timedelta,
+) -> SignupResult:
+    """An account for somebody a business invited: straight into that business, without one of
+    their own. The emailed link proves the address."""
+    email = normalize_email(email)
+    passwords.check_policy(password, email=email)
+    user_id, org_id = uuid.uuid4(), invitation_org(token)
+    password_hash = await passwords.hash_password(password)
+    async with tenant_transaction(sm, org_id=org_id, user_id=user_id) as s:
+        inv = await open_invitation(s, org_id, token)
+        if inv.email.lower() != email:
+            raise WrongAccountError
+        if await s.scalar(select(User.id).where(User.email == email)) is not None:
+            raise EmailTakenError(email)
+        s.add(
+            User(
+                id=user_id,
+                email=email,
+                full_name=full_name.strip(),
+                password_hash=password_hash,
+                email_verified_at=_now(),
+            )
+        )
+        await s.flush()
+        s.add(Membership(organization_id=org_id, user_id=user_id, role_key=inv.role_key))
+        inv.accepted_at = _now()
+        for action, kind, target in (
+            ("user.signed_up", "user", user_id),
+            ("invitation.accepted", "invitation", inv.id),
+        ):
+            _audit(
+                s, action, meta, org_id=org_id, actor=user_id, target_type=kind, target_id=target
+            )
+        session = _new_session_row(s, user_id, org_id, meta, session_ttl)
+    return SignupResult(session, None, email)
+
+
 # ---------------------------------------------------------------- sessions
 
 
 async def resolve_session(sm: async_sessionmaker[AsyncSession], token: str) -> ActiveSession | None:
     now = _now()
     async with tenant_transaction(sm, org_id=None, user_id=None) as s:
-        row = await s.scalar(
-            select(UserSession)
+        found = await s.execute(
+            select(UserSession, User)
             .join(User, User.id == UserSession.user_id)
             .where(
                 UserSession.token_hash == hash_token(token),
@@ -278,11 +361,20 @@ async def resolve_session(sm: async_sessionmaker[AsyncSession], token: str) -> A
                 User.deleted_at.is_(None),
             )
         )
-        if row is None:
+        both = found.first()
+        if both is None:
             return None
+        row, user = both
         if now - row.last_seen_at > SESSION_TOUCH_INTERVAL:
             row.last_seen_at = now
-        return ActiveSession(row.id, row.user_id, row.active_organization_id)
+        return ActiveSession(
+            row.id,
+            row.user_id,
+            row.active_organization_id,
+            user.email,
+            user.email_verified_at is not None,
+            row.created_at,
+        )
 
 
 async def logout(
@@ -321,7 +413,9 @@ async def switch_organization(
             .where(UserSession.id == session.session_id)
             .values(revoked_at=_now())
         )
-        new = _new_session_row(s, session.user_id, organization_id, meta, session_ttl)
+        new = _new_session_row(
+            s, session.user_id, organization_id, meta, session_ttl, session.signed_in_at
+        )
         _audit(
             s, "session.organization_switched", meta, org_id=organization_id, actor=session.user_id
         )
@@ -392,9 +486,15 @@ async def _consume_token(s: AsyncSession, token: str, purpose: str) -> UserToken
     return row
 
 
-async def verify_email(sm: async_sessionmaker[AsyncSession], token: str, meta: RequestMeta) -> None:
+async def verify_email(
+    sm: async_sessionmaker[AsyncSession], user_id: uuid.UUID, token: str, meta: RequestMeta
+) -> None:
+    """The person opening the link must be signed in as the account it confirms. Otherwise
+    somebody could sign up with another person's address and wait for them to click."""
     async with tenant_transaction(sm, org_id=None, user_id=None) as s:
         row = await _consume_token(s, token, "verify_email")
+        if row.user_id != user_id:
+            raise InvalidTokenError
         user = await s.get(User, row.user_id)
         if user is not None and user.email_verified_at is None:
             user.email_verified_at = _now()
@@ -403,6 +503,16 @@ async def verify_email(sm: async_sessionmaker[AsyncSession], token: str, meta: R
 
 async def new_verification_token(sm: async_sessionmaker[AsyncSession], user_id: uuid.UUID) -> str:
     async with tenant_transaction(sm, org_id=None, user_id=user_id) as s:
+        # Only the newest link works.
+        await s.execute(
+            update(UserToken)
+            .where(
+                UserToken.user_id == user_id,
+                UserToken.purpose == "verify_email",
+                UserToken.used_at.is_(None),
+            )
+            .values(used_at=_now())
+        )
         return _new_email_token(s, user_id, "verify_email", VERIFY_EMAIL_TTL)
 
 
@@ -445,7 +555,9 @@ async def reset_password(
         if user is None:
             raise InvalidTokenError
         passwords.check_policy(new_password, email=user.email)
-        user.password_hash = passwords.hash_password(new_password)
+        user.password_hash = await passwords.hash_password(new_password)
+        if user.email_verified_at is None:  # the emailed link proves the address
+            user.email_verified_at = _now()
         # Sign out everywhere: whoever knew the old password loses access.
         await s.execute(
             update(UserSession)

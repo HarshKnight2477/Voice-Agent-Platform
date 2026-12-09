@@ -1,13 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, newBusiness, test } from "./account";
 
 test("a business connects its booking calendar and test outbox, then sees its bookings page", async ({ page }) => {
-  await page.goto("/sign-up");
-  await page.getByLabel("Your name").fill("Integrations Owner");
-  await page.getByLabel("Business name").fill("Spice Route");
-  await page.getByLabel("Email").fill(`e2e-int-${Date.now()}@example.com`);
-  await page.getByLabel("Password").fill("a-long-e2e-password-1");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await page.waitForURL(/agents\/new/);
+  await newBusiness(page, "Integrations Owner", "Spice Route");
 
   await page.getByRole("link", { name: "Integrations" }).first().click();
   await expect(page.getByRole("heading", { name: "Integrations", level: 1 })).toBeVisible();

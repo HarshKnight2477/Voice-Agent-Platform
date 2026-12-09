@@ -30,6 +30,8 @@ ARG UID=10001
 RUN adduser --disabled-password --gecos "" --home /app --shell /sbin/nologin --uid "${UID}" app
 WORKDIR /app
 COPY --from=build --chown=app:app /app /app
+# onnxruntime (decides when a caller is speaking) reports its use to Microsoft unless told not to.
+ENV ORT_DISABLE_TELEMETRY=1
 ENV PATH="/app/.venv/bin:$PATH" \
     APP_ENV=production \
     LOG_JSON=true \
