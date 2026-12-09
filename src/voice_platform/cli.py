@@ -108,6 +108,16 @@ def _or_default(kind: type[int] | type[Decimal]) -> Any:
     return lambda raw: None if raw == "default" else kind(raw)
 
 
+async def _two_step_off(settings: Settings, email: str) -> bool:
+    from voice_platform.identity.two_step import switch_off_for
+
+    engine = create_async_engine(_owner_url(settings))
+    try:
+        return await switch_off_for(create_sessionmaker(engine), email)
+    finally:
+        await engine.dispose()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="voice_platform.cli")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -119,8 +129,22 @@ def main() -> None:
     limits.add_argument("--calls-at-once", type=_or_default(int), default=unset)
     limits.add_argument("--monthly-minutes", type=_or_default(int), default=unset)
     limits.add_argument("--monthly-budget-usd", type=_or_default(Decimal), default=unset)
+    # For somebody who lost both phone and backup codes, after proving who they are otherwise.
+    off = commands.add_parser("two-step-off")
+    off.add_argument("email")
     args = parser.parse_args()
     settings = get_settings()
+    if args.command == "two-step-off":
+        done = asyncio.run(_two_step_off(settings, args.email))
+        print(
+            f"{args.email}: "
+            + (
+                "two-step sign-in off, signed out everywhere"
+                if done
+                else "no such account, or two-step sign-in wasn't on"
+            )
+        )
+        return
     if args.command == "set-limits":
         changes = {k: v for k, v in vars(args).items() if k not in ("command", "business_id")}
         name, use = asyncio.run(set_limits(settings, args.business_id, changes))

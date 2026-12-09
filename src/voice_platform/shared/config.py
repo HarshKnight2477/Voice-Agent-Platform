@@ -168,6 +168,10 @@ class Settings(BaseSettings):
     # "closed" = nobody new. The operator, and people a business invited, always can. Empty =
     # open on this PC, closed when hosted. The operator can change it on the same page.
     signup: Literal["", "open", "listed", "closed"] = ""
+    # The operator needs two-step sign-in before changing anything on that page. Empty = only
+    # when hosted. two_step_issuer is the name authenticator apps show next to the code.
+    operator_two_step: Literal["", "required", "optional"] = ""
+    two_step_issuer: str = "Vaani"
     # Where the backup service notes the time of its last good backup. Empty = no backups here.
     backup_status_file: str = ""
     backup_every_hours: int = Field(default=6, ge=1, le=168)
@@ -230,6 +234,12 @@ class Settings(BaseSettings):
     @property
     def hosted(self) -> bool:
         return self.app_env in (Environment.STAGING, Environment.PRODUCTION)
+
+    @property
+    def operator_needs_two_step(self) -> bool:
+        return self.operator_two_step == "required" or (
+            self.operator_two_step == "" and self.hosted
+        )
 
     @property
     def signup_default(self) -> str:

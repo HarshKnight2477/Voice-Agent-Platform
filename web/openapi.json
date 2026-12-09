@@ -406,6 +406,228 @@
     }
    }
   },
+  "/api/v1/auth/second-step": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Second Step",
+    "description": "The code after the password. Five wrong codes and the password is needed again.",
+    "operationId": "second_step_api_v1_auth_second_step_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CodeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SignedInResponse"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/two-step": {
+   "get": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Two Step Info",
+    "operationId": "two_step_info_api_v1_auth_two_step_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TwoStepInfo"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/two-step/start": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Start",
+    "description": "A new key for the authenticator app. Nothing changes until its first code is sent.",
+    "operationId": "start_api_v1_auth_two_step_start_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PasswordRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SetupInfo"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/two-step/on": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Turn On",
+    "operationId": "turn_on_api_v1_auth_two_step_on_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CodeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackupCodes"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/two-step/off": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Turn Off",
+    "operationId": "turn_off_api_v1_auth_two_step_off_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TurnOffRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/two-step/backup-codes": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "New Backup Codes",
+    "description": "Ten new backup codes; the old ones stop working.",
+    "operationId": "new_backup_codes_api_v1_auth_two_step_backup_codes_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CodeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackupCodes"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/me": {
    "get": {
     "tags": [
@@ -4963,6 +5185,23 @@
     ],
     "title": "AuthorizeOut"
    },
+   "BackupCodes": {
+    "properties": {
+     "backup_codes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Backup Codes",
+      "description": "Shown once"
+     }
+    },
+    "type": "object",
+    "required": [
+     "backup_codes"
+    ],
+    "title": "BackupCodes"
+   },
    "Body_upload_document_api_v1_knowledge_bases__kb_id__documents_post": {
     "properties": {
      "file": {
@@ -6113,6 +6352,21 @@
      "flagged"
     ],
     "title": "ChunkOut"
+   },
+   "CodeRequest": {
+    "properties": {
+     "code": {
+      "type": "string",
+      "maxLength": 20,
+      "minLength": 6,
+      "title": "Code"
+     }
+    },
+    "type": "object",
+    "required": [
+     "code"
+    ],
+    "title": "CodeRequest"
    },
    "ConnectionIn": {
     "properties": {
@@ -7353,6 +7607,16 @@
       "title": "Is Operator",
       "description": "Runs the platform: can open the AI services page"
      },
+     "two_step": {
+      "type": "boolean",
+      "title": "Two Step",
+      "description": "Signing in needs a code from an authenticator app"
+     },
+     "needs_two_step": {
+      "type": "boolean",
+      "title": "Needs Two Step",
+      "description": "The operator can't change the AI services page until two-step sign-in is on"
+     },
      "active_organization_id": {
       "anyOf": [
        {
@@ -7402,6 +7666,8 @@
      "email_verified",
      "must_confirm_email",
      "is_operator",
+     "two_step",
+     "needs_two_step",
      "active_organization_id",
      "role",
      "permissions",
@@ -8094,6 +8360,20 @@
      "next_cursor"
     ],
     "title": "Page[VersionSummary]"
+   },
+   "PasswordRequest": {
+    "properties": {
+     "password": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Password"
+     }
+    },
+    "type": "object",
+    "required": [
+     "password"
+    ],
+    "title": "PasswordRequest"
    },
    "PasswordResetConfirm": {
     "properties": {
@@ -8946,6 +9226,12 @@
      "csrf_token": {
       "type": "string",
       "title": "Csrf Token"
+     },
+     "needs_code": {
+      "type": "boolean",
+      "title": "Needs Code",
+      "description": "Password accepted; send the code from the authenticator app next",
+      "default": false
      }
     },
     "type": "object",
@@ -8955,6 +9241,69 @@
      "csrf_token"
     ],
     "title": "SessionResponse"
+   },
+   "SetupInfo": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key",
+      "description": "Type this into the authenticator app"
+     },
+     "setup_link": {
+      "type": "string",
+      "title": "Setup Link",
+      "description": "otpauth:// link, for a QR code or a tap on the phone"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key",
+     "setup_link"
+    ],
+    "title": "SetupInfo"
+   },
+   "SignedInResponse": {
+    "properties": {
+     "user_id": {
+      "type": "string",
+      "title": "User Id"
+     },
+     "organization_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Organization Id"
+     },
+     "csrf_token": {
+      "type": "string",
+      "title": "Csrf Token"
+     },
+     "backup_codes_left": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backup Codes Left",
+      "description": "Set when a backup code was used: how many are left"
+     }
+    },
+    "type": "object",
+    "required": [
+     "user_id",
+     "organization_id",
+     "csrf_token",
+     "backup_codes_left"
+    ],
+    "title": "SignedInResponse"
    },
    "SignupOptions": {
     "properties": {
@@ -9675,6 +10024,58 @@
      "at"
     ],
     "title": "TranscriptLine"
+   },
+   "TurnOffRequest": {
+    "properties": {
+     "password": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Password"
+     },
+     "code": {
+      "type": "string",
+      "maxLength": 20,
+      "minLength": 6,
+      "title": "Code"
+     }
+    },
+    "type": "object",
+    "required": [
+     "password",
+     "code"
+    ],
+    "title": "TurnOffRequest"
+   },
+   "TwoStepInfo": {
+    "properties": {
+     "on": {
+      "type": "boolean",
+      "title": "On"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "backup_codes_left": {
+      "type": "integer",
+      "title": "Backup Codes Left"
+     }
+    },
+    "type": "object",
+    "required": [
+     "on",
+     "since",
+     "backup_codes_left"
+    ],
+    "title": "TwoStepInfo"
    },
    "UrlDocumentCreate": {
     "properties": {

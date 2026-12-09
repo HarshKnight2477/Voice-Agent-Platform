@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Alert, EmptyState, PageHeader, Skeleton } from "@/components/ui/card";
 import { useMe } from "@/features/auth/session";
@@ -28,6 +29,15 @@ export default function AiServicesPage() {
         title="AI services"
         description="The online services that answer calls for every business here. Only you can see this page."
       />
+      {me?.needs_two_step && (
+        <Alert tone="warning">
+          Turn on two-step sign-in before changing anything here: whoever can change this page decides where every
+          caller&apos;s voice goes.{" "}
+          <Link className="font-medium underline" href="/account">
+            Go to your account
+          </Link>
+        </Alert>
+      )}
       {!can_call && (
         <Alert tone="warning">
           Calls can&apos;t be answered yet. Still needed: {missing.join(", ")}. Connect a service, then choose what it does.

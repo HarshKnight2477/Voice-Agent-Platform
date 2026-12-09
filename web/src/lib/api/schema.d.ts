@@ -231,6 +231,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/second-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Second Step
+         * @description The code after the password. Five wrong codes and the password is needed again.
+         */
+        post: operations["second_step_api_v1_auth_second_step_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/two-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Two Step Info */
+        get: operations["two_step_info_api_v1_auth_two_step_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/two-step/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start
+         * @description A new key for the authenticator app. Nothing changes until its first code is sent.
+         */
+        post: operations["start_api_v1_auth_two_step_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/two-step/on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn On */
+        post: operations["turn_on_api_v1_auth_two_step_on_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/two-step/off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn Off */
+        post: operations["turn_off_api_v1_auth_two_step_off_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/two-step/backup-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Backup Codes
+         * @description Ten new backup codes; the old ones stop working.
+         */
+        post: operations["new_backup_codes_api_v1_auth_two_step_backup_codes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -1616,6 +1727,14 @@ export interface components {
             /** Authorize Url */
             authorize_url: string;
         };
+        /** BackupCodes */
+        BackupCodes: {
+            /**
+             * Backup Codes
+             * @description Shown once
+             */
+            backup_codes: string[];
+        };
         /** Body_upload_document_api_v1_knowledge_bases__kb_id__documents_post */
         Body_upload_document_api_v1_knowledge_bases__kb_id__documents_post: {
             /**
@@ -2024,6 +2143,11 @@ export interface components {
             token_count: number;
             /** Flagged */
             flagged: boolean;
+        };
+        /** CodeRequest */
+        CodeRequest: {
+            /** Code */
+            code: string;
         };
         /** ConnectionIn */
         ConnectionIn: {
@@ -2585,6 +2709,16 @@ export interface components {
              * @description Runs the platform: can open the AI services page
              */
             is_operator: boolean;
+            /**
+             * Two Step
+             * @description Signing in needs a code from an authenticator app
+             */
+            two_step: boolean;
+            /**
+             * Needs Two Step
+             * @description The operator can't change the AI services page until two-step sign-in is on
+             */
+            needs_two_step: boolean;
             /** Active Organization Id */
             active_organization_id: string | null;
             role: components["schemas"]["Role"] | null;
@@ -2849,6 +2983,11 @@ export interface components {
             data: components["schemas"]["VersionSummary"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** PasswordRequest */
+        PasswordRequest: {
+            /** Password */
+            password: string;
         };
         /** PasswordResetConfirm */
         PasswordResetConfirm: {
@@ -3182,6 +3321,39 @@ export interface components {
             organization_id: string | null;
             /** Csrf Token */
             csrf_token: string;
+            /**
+             * Needs Code
+             * @description Password accepted; send the code from the authenticator app next
+             * @default false
+             */
+            needs_code: boolean;
+        };
+        /** SetupInfo */
+        SetupInfo: {
+            /**
+             * Key
+             * @description Type this into the authenticator app
+             */
+            key: string;
+            /**
+             * Setup Link
+             * @description otpauth:// link, for a QR code or a tap on the phone
+             */
+            setup_link: string;
+        };
+        /** SignedInResponse */
+        SignedInResponse: {
+            /** User Id */
+            user_id: string;
+            /** Organization Id */
+            organization_id: string | null;
+            /** Csrf Token */
+            csrf_token: string;
+            /**
+             * Backup Codes Left
+             * @description Set when a backup code was used: how many are left
+             */
+            backup_codes_left: number | null;
         };
         /** SignupOptions */
         SignupOptions: {
@@ -3469,6 +3641,22 @@ export interface components {
              * Format: date-time
              */
             at: string;
+        };
+        /** TurnOffRequest */
+        TurnOffRequest: {
+            /** Password */
+            password: string;
+            /** Code */
+            code: string;
+        };
+        /** TwoStepInfo */
+        TwoStepInfo: {
+            /** On */
+            on: boolean;
+            /** Since */
+            since: string | null;
+            /** Backup Codes Left */
+            backup_codes_left: number;
         };
         /** UrlDocumentCreate */
         UrlDocumentCreate: {
@@ -4039,6 +4227,189 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    second_step_api_v1_auth_second_step_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedInResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    two_step_info_api_v1_auth_two_step_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoStepInfo"];
+                };
+            };
+        };
+    };
+    start_api_v1_auth_two_step_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    turn_on_api_v1_auth_two_step_on_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupCodes"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    turn_off_api_v1_auth_two_step_off_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnOffRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_backup_codes_api_v1_auth_two_step_backup_codes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupCodes"];
+                };
             };
             /** @description Validation Error */
             422: {

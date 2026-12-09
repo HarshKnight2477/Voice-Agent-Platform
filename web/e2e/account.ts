@@ -25,7 +25,7 @@ export async function linkFor(to: string, path: string): Promise<string> {
 }
 
 /** A new account with a confirmed address, on the page a new business starts with. */
-export async function newBusiness(page: Page, person: string, business: string) {
+export async function newBusiness(page: Page, person: string, business: string): Promise<string> {
   const email = `e2e-${Date.now()}@example.com`;
   await page.goto("/sign-up");
   await page.getByLabel("Your name").fill(person);
@@ -37,6 +37,7 @@ export async function newBusiness(page: Page, person: string, business: string) 
   await page.goto(await linkFor(email, "verify-email"));
   await expect(page.getByRole("heading", { name: "Email confirmed" })).toBeVisible();
   await page.goto("/agents/new");
+  return email;
 }
 
 /** Fails a test when a page tried something its Content-Security-Policy doesn't allow. */

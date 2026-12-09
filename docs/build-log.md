@@ -807,3 +807,35 @@ retry. Speech and the model are now asked again for up to about 3 s.
   changes gave the same 27, so it is this PC now, not the code. Measure on the server.
 - Over IPv6 through Docker all visitors may look like one address: the server gets only an A record.
 - Tests: backend 598 passed (1 skipped), web 22 passed.
+
+## Phase 9.2 — Two-step sign-in
+After the password, a 6-digit code from an authenticator app (Google or Microsoft Authenticator,
+1Password...). Anyone can turn it on under **Account**; the operator must have it, when hosted,
+before changing the AI services page.
+
+**Built**
+- `identity/two_step.py`: codes by the standard (RFC 6238, checked against its published
+  examples), written here rather than added as a package. Migration 0018.
+- Sign-in in two steps. The password alone gives a session that can only send the code, for
+  5 minutes; the right code gives a new one. 5 wrong codes and the password is needed again.
+- A code works once. 10 backup codes for a lost phone, each once; new ones on the Account page.
+- Turning on asks for the password and a first code, and signs out every other browser. Turning
+  off needs password and code. Turning on or off, and signing in with a backup code, are emailed.
+- Lost phone and backup codes: `cli two-step-off EMAIL` (through `migrate` when hosted).
+- Dashboard: Account page (link next to your name), the code step at sign-in, a warning on the
+  AI services page until it is on.
+
+**Checked**
+- 11 new backend tests (codes, sign-in, backup codes, tries, 5 minutes, turning off, cli,
+  operator), 2 dashboard tests, and a browser test of the whole thing.
+- Hosted copy attacked again (`scripts/security_check.py`): 48 of 48, 9 of them new: the password
+  alone opens and changes nothing, 5 wrong codes lock that sign-in, a forged request can't send
+  the code, a code works once, the operator can't change anything before turning it on.
+- Fixed in the check script: the made-up-cookie test could pass its 4000 requests over two
+  minutes on a busy PC and stay under the per-minute budget. It now keeps going until refused.
+
+**Limits that remain**
+- No QR code: the key is typed or copied into the app, or opened by tapping on the phone itself.
+  A QR code needs a small package.
+- Codes come from an app only, not SMS or email.
+- Tests: backend 609 passed (1 skipped), web 24 passed.

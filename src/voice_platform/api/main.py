@@ -28,6 +28,7 @@ from voice_platform.api import (
     platform,
     telephony,
     tools,
+    two_step,
     usage,
     voices,
 )
@@ -66,6 +67,7 @@ def build_routes(app: FastAPI) -> None:
     install_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(two_step.router)
     app.include_router(organizations.router)
     app.include_router(members.router)
     app.include_router(agents.router)

@@ -17,6 +17,8 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // After a right password, for accounts with two-step sign-in: the code from the app.
+  const [needsCode, setNeedsCode] = useState(false);
   const signUp = mode === "sign-up";
   // Where to go afterwards, e.g. back to an invitation link. Only paths on this site.
   const query = useSearchParams();
@@ -36,7 +38,13 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     setFieldErrors({});
     try {
       if (mode === "sign-in") {
-        unwrap(await api.POST("/api/v1/auth/login", { body: { email: value("email"), password: value("password") } }));
+        const result = unwrap(
+          await api.POST("/api/v1/auth/login", { body: { email: value("email"), password: value("password") } }),
+        );
+        if (result.needs_code) {
+          setNeedsCode(true);
+          return;
+        }
       } else {
         unwrap(
           await api.POST("/api/v1/auth/signup", {
@@ -65,6 +73,21 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (needsCode) {
+    return (
+      <CodeStep
+        onDone={() => {
+          qc.clear();
+          router.replace(next ?? "/home");
+        }}
+        onRestart={(why) => {
+          setNeedsCode(false);
+          setError(why ?? null);
+        }}
+      />
+    );
   }
 
   if (signUp && closed) {
@@ -151,6 +174,90 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           </Link>
         </p>
       )}
+    </AuthLayout>
+  );
+}
+
+/** The second step: 6 digits from the authenticator app, or one of the backup codes. */
+function CodeStep({ onDone, onRestart }: { onDone: () => void; onRestart: (why?: string) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [backup, setBackup] = useState(false);
+  const [left, setLeft] = useState<number | null>(null);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const code = String(new FormData(e.currentTarget).get("code") ?? "");
+    setBusy(true);
+    setError(null);
+    try {
+      const done = unwrap(await api.POST("/api/v1/auth/second-step", { body: { code } }));
+      if (done.backup_codes_left != null && done.backup_codes_left <= 3) {
+        setLeft(done.backup_codes_left);
+        setBusy(false);
+        return;
+      }
+      onDone();
+    } catch (err) {
+      if (err instanceof ApiError && ["sign_in_again", "too_many_tries"].includes(err.problem.code ?? "")) {
+        onRestart(err.problem.detail ?? undefined);
+        return;
+      }
+      setError(err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : "Couldn't reach the server. Try again.");
+      setBusy(false);
+    }
+  }
+
+  if (left !== null) {
+    return (
+      <AuthLayout title="You're signed in" intro={`Only ${left} backup code${left === 1 ? "" : "s"} left.`}>
+        <Alert tone="warning">Make new backup codes on your Account page soon, so you can still sign in without your phone.</Alert>
+        <Button size="lg" className="w-full" onClick={onDone}>
+          Continue
+        </Button>
+      </AuthLayout>
+    );
+  }
+
+  return (
+    <AuthLayout
+      title="Enter your code"
+      intro={
+        backup
+          ? "Type one of the backup codes you saved when you turned on two-step sign-in. Each works once."
+          : "Open your authenticator app and type the 6-digit code it shows for this site."
+      }
+    >
+      {error && <Alert>{error}</Alert>}
+      <form className="space-y-4" onSubmit={onSubmit} noValidate>
+        <Field label={backup ? "Backup code" : "Code"}>
+          {(p) => (
+            <Input
+              {...p}
+              key={backup ? "backup" : "app"}
+              name="code"
+              autoFocus
+              required
+              autoComplete="one-time-code"
+              inputMode={backup ? "text" : "numeric"}
+              pattern={backup ? undefined : "[0-9 ]*"}
+              maxLength={backup ? 20 : 7}
+              placeholder={backup ? "abcde-fghjk" : "123 456"}
+            />
+          )}
+        </Field>
+        <Button type="submit" size="lg" className="w-full" loading={busy}>
+          Sign in
+        </Button>
+      </form>
+      <p className="flex justify-between text-sm">
+        <button type="button" className="text-primary hover:underline" onClick={() => setBackup(!backup)}>
+          {backup ? "Use the app instead" : "Lost your phone? Use a backup code"}
+        </button>
+        <button type="button" className="text-muted hover:underline" onClick={() => onRestart()}>
+          Start over
+        </button>
+      </p>
     </AuthLayout>
   );
 }

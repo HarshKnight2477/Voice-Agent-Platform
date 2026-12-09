@@ -24,7 +24,19 @@ SQLi, XSS, CSRF, SSRF, broken access control, tenant leakage, prompt injection, 
 Permissions are fine-grained strings (`agents.publish`, `calls.transcript.read`, `recordings.download`…); roles map to permission sets; checks are server-side only.
 
 ## Authentication
-Email+password (argon2id), email verification, password reset (single-use, short-lived tokens), TOTP MFA, server-side sessions in httpOnly Secure SameSite=Lax cookies + CSRF token for state-changing requests, session/device list and revoke. API keys: hashed, prefixed, scoped, org-bound. OAuth/SSO later.
+Email+password (argon2id), email verification, password reset (single-use, short-lived tokens), server-side sessions in httpOnly Secure SameSite=Lax cookies + CSRF token for state-changing requests, session/device list and revoke. API keys: hashed, prefixed, scoped, org-bound. OAuth/SSO later.
+
+**Two-step sign-in** (`identity/two_step.py`, Account page). After the password, a 6-digit code
+from an authenticator app (RFC 6238: HMAC-SHA1, 30 s, one step of clock difference either way).
+- The password alone gives a session marked `needs_code`, good for 5 minutes and for nothing
+  but `/auth/second-step`; the right code replaces it with a new session token. 5 wrong codes and
+  the password is needed again; 50 tries an hour per address on top.
+- A code works once (the last step used is stored). The app's key is encrypted with
+  `CREDENTIALS_MASTER_KEY`; 10 backup codes, each usable once, are stored hashed.
+- Turning it on needs the password again and a first code, and signs out every other session.
+  Turning it off needs the password and a code. Both, and every sign-in with a backup code, are
+  emailed to the account. Lost phone and codes: `cli two-step-off EMAIL` (signs out everywhere).
+- Hosted, the operator can't change the AI services page without it (`OPERATOR_TWO_STEP`).
 
 ## Tool permission model
 - Tools declare required permission scopes (`customer:read`, `customer:write`, `reservation:create`…).

@@ -178,6 +178,16 @@ async def operator_session(
         and datetime.now(UTC) - session.signed_in_at > OPERATOR_SIGN_IN
     ):
         raise AppError(403, "sign_in_again", "Sign out and in again before changing this.")
+    if (
+        request.method not in SAFE_METHODS
+        and settings.operator_needs_two_step
+        and not session.two_step
+    ):
+        raise AppError(
+            403,
+            "two_step_required",
+            "Turn on two-step sign-in on your Account page before changing this.",
+        )
     return session
 
 

@@ -28,6 +28,7 @@ from voice_platform.tenancy.permissions import Role
 VERIFY_EMAIL_TTL = timedelta(hours=48)
 RESET_PASSWORD_TTL = timedelta(hours=1)
 SESSION_TOUCH_INTERVAL = timedelta(minutes=5)
+WAIT_FOR_CODE = timedelta(minutes=5)
 
 
 class AuthError(Exception):
@@ -71,6 +72,8 @@ class NewSession:
     session_id: uuid.UUID
     user_id: uuid.UUID
     organization_id: uuid.UUID | None
+    # The password was right; the code from the authenticator app is still needed.
+    needs_code: bool = False
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,7 @@ class ActiveSession:
     email: str
     email_confirmed: bool
     signed_in_at: datetime
+    two_step: bool = False
 
 
 def _now() -> datetime:
@@ -129,6 +133,8 @@ def _new_session_row(
     meta: RequestMeta,
     ttl: timedelta,
     signed_in_at: datetime | None = None,
+    *,
+    needs_code: bool = False,
 ) -> NewSession:
     token = new_token()
     row = UserSession(
@@ -140,9 +146,11 @@ def _new_session_row(
         user_agent=(meta.user_agent or "")[:300] or None,
         expires_at=_now() + ttl,
         created_at=signed_in_at or _now(),
+        needs_code=needs_code,
+        code_tries=0,
     )
     s.add(row)
-    return NewSession(token, row.id, user_id, org_id)
+    return NewSession(token, row.id, user_id, org_id, needs_code)
 
 
 def _new_email_token(s: AsyncSession, user_id: uuid.UUID, purpose: str, ttl: timedelta) -> str:
@@ -263,14 +271,26 @@ async def login(
             )
 
     async with tenant_transaction(sm, org_id=None, user_id=user.id) as s:
-        first_org = await s.scalar(
-            select(Membership.organization_id)
-            .where(Membership.user_id == user.id)
-            .order_by(Membership.created_at)
-            .limit(1)
-        )
-        session = _new_session_row(s, user.id, first_org, meta, session_ttl)
-        _audit(s, "user.logged_in", meta, org_id=None, actor=user.id)
+        if user.two_step_key:
+            # Good only for sending the code, for a few minutes (two_step.finish_sign_in).
+            session = _new_session_row(s, user.id, None, meta, WAIT_FOR_CODE, needs_code=True)
+            _audit(s, "user.password_accepted", meta, actor=user.id)
+            return session
+        session = await full_session(s, user.id, meta, session_ttl)
+    return session
+
+
+async def full_session(
+    s: AsyncSession, user_id: uuid.UUID, meta: RequestMeta, session_ttl: timedelta
+) -> NewSession:
+    first_org = await s.scalar(
+        select(Membership.organization_id)
+        .where(Membership.user_id == user_id)
+        .order_by(Membership.created_at)
+        .limit(1)
+    )
+    session = _new_session_row(s, user_id, first_org, meta, session_ttl)
+    _audit(s, "user.logged_in", meta, org_id=None, actor=user_id)
     return session
 
 
@@ -357,6 +377,7 @@ async def resolve_session(sm: async_sessionmaker[AsyncSession], token: str) -> A
                 UserSession.token_hash == hash_token(token),
                 UserSession.revoked_at.is_(None),
                 UserSession.expires_at > now,
+                UserSession.needs_code.is_(False),
                 User.is_active.is_(True),
                 User.deleted_at.is_(None),
             )
@@ -374,6 +395,7 @@ async def resolve_session(sm: async_sessionmaker[AsyncSession], token: str) -> A
             user.email,
             user.email_verified_at is not None,
             row.created_at,
+            user.two_step_key is not None,
         )
 
 
@@ -432,6 +454,7 @@ async def list_sessions(
                 UserSession.user_id == user_id,
                 UserSession.revoked_at.is_(None),
                 UserSession.expires_at > _now(),
+                UserSession.needs_code.is_(False),
             )
             .order_by(UserSession.last_seen_at.desc())
         )

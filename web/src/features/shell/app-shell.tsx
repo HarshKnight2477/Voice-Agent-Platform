@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, BookOpen, Bot, CalendarCheck, Home, LogOut, Menu, Phone, PhoneCall, Plug, Sparkles, X } from "lucide-react";
+import { BarChart3, BookOpen, Bot, CalendarCheck, Home, LogOut, Menu, Phone, PhoneCall, Plug, Sparkles, UserCog, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -85,6 +85,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="block truncate text-sm text-nav-text">{me.full_name || "You"}</span>
           <span className="block truncate text-xs text-nav-muted">{me.email}</span>
         </span>
+        <Link
+          href="/account"
+          aria-label="Your account"
+          className="rounded-lg p-2 text-nav-muted hover:bg-nav-2 hover:text-nav-text"
+        >
+          <UserCog className="size-4" aria-hidden />
+        </Link>
       </div>
       <div className="flex items-center justify-between">
         <ThemeToggle className="text-nav-muted hover:bg-nav-2 hover:text-nav-text" />

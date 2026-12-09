@@ -47,6 +47,10 @@ class MeResponse(BaseModel):
         description="Nothing can be changed until the address is confirmed (hosted servers)"
     )
     is_operator: bool = Field(description="Runs the platform: can open the AI services page")
+    two_step: bool = Field(description="Signing in needs a code from an authenticator app")
+    needs_two_step: bool = Field(
+        description="The operator can't change the AI services page until two-step sign-in is on"
+    )
     active_organization_id: uuid.UUID | None
     role: Role | None
     permissions: list[Permission]
@@ -103,6 +107,13 @@ async def me(
         email_verified=session.email_confirmed,
         must_confirm_email=settings.hosted and not session.email_confirmed,
         is_operator=session.email_confirmed and is_operator(settings, session.email),
+        two_step=session.two_step,
+        needs_two_step=(
+            session.email_confirmed
+            and is_operator(settings, session.email)
+            and settings.operator_needs_two_step
+            and not session.two_step
+        ),
         active_organization_id=active.organization_id if active else None,
         role=active.role if active else None,
         permissions=sorted(permissions_for(active.role)) if active else [],

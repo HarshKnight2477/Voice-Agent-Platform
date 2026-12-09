@@ -173,6 +173,13 @@ def sign_ups() -> tuple[httpx.Client, httpx.Client]:
     r = customer.put(f"{API}/platform/connections/openai", json={"api_key": "x" * 20})
     check("or its AI services", r.status_code == 403, r.status_code)
     r = operator.put(f"{API}/platform/settings", json=rules)
+    check(
+        "the operator changes nothing before two-step sign-in is on",
+        r.status_code == 403 and r.json()["code"] == "two_step_required",
+        r.status_code,
+    )
+    two_step_sign_in(operator)
+    r = operator.put(f"{API}/platform/settings", json=rules)
     check("the operator closes sign-up", r.status_code == 200, r.status_code)
     time.sleep(2)
     warned = any(
@@ -183,6 +190,57 @@ def sign_ups() -> tuple[httpx.Client, httpx.Client]:
     _, r = sign_up(f"stranger-{secrets.token_hex(4)}@example.com")
     check("a stranger can't sign up any more", r.status_code == 403, r.json()["code"])
     return operator, customer
+
+
+def code(key: str, offset: int = 0) -> str:
+    from datetime import UTC, datetime
+
+    from voice_platform.identity.two_step import code_for, step_at
+
+    return code_for(key, step_at(datetime.now(UTC)) + offset)
+
+
+def two_step_sign_in(operator: httpx.Client) -> None:
+    print("--- two-step sign-in")
+    r = operator.post(f"{API}/auth/two-step/start", json={"password": PASSWORD})
+    key = r.json()["key"]
+    r = operator.post(f"{API}/auth/two-step/on", json={"code": code(key)})
+    check("the operator turns on two-step sign-in", r.status_code == 200, r.status_code)
+
+    def password_only() -> httpx.Client:
+        c = browser()
+        r = c.post(f"{API}/auth/login", json={"email": OPERATOR, "password": PASSWORD})
+        c.headers["x-csrf-token"] = r.json()["csrf_token"]
+        return c
+
+    thief = password_only()
+    opened = [thief.get(f"{API}{p}").status_code for p in ("/me", "/platform/services", "/agents")]
+    check("the password alone opens nothing", set(opened) == {401}, opened)
+    r = thief.put(f"{API}/platform/settings", json={"signup": "open", "signup_allowed": []})
+    check("and changes nothing", r.status_code in (401, 422), r.status_code)
+    right = code(key, 1)
+    wrong = next(c for c in ("000000", "111111") if c != right)
+    answers = [
+        thief.post(f"{API}/auth/second-step", json={"code": wrong}).json()["code"] for _ in range(5)
+    ]
+    late = thief.post(f"{API}/auth/second-step", json={"code": right}).json()["code"]
+    check(
+        "five wrong codes, then even the right one needs the password again",
+        answers[-1] == "too_many_tries" and late == "sign_in_again",
+        answers[-1],
+    )
+    no_csrf = browser()
+    no_csrf.post(f"{API}/auth/login", json={"email": OPERATOR, "password": PASSWORD})
+    r = no_csrf.post(f"{API}/auth/second-step", json={"code": right})
+    check("a forged request can't send the code", r.status_code == 403, r.status_code)
+    owner = password_only()
+    r = owner.post(f"{API}/auth/second-step", json={"code": right})
+    check("with the right code the operator is in", r.status_code == 200, r.status_code)
+    again = password_only()
+    r = again.post(f"{API}/auth/second-step", json={"code": right})
+    check("a code works only once", r.status_code == 401, r.status_code)
+    r = operator.get(f"{API}/me")
+    check("the browser that turned it on stays signed in", r.status_code == 200, r.status_code)
 
 
 def between_customers(operator: httpx.Client, customer: httpx.Client) -> None:
@@ -259,12 +317,16 @@ def guessing() -> None:
             cookie = {"cookie": f"vp_session={secrets.token_hex(16)}"}
             return c.get(f"{API}/auth/me", headers=cookie).status_code
 
+        # The budget is per minute: on a slow PC 4000 requests can spread over two minutes and
+        # stay under it, so keep going (up to 8000) until one is refused.
+        sent: list[int] = []
         with ThreadPoolExecutor(20) as pool:
-            answers = list(pool.map(made_up, range(4000)))
+            while 429 not in sent and len(sent) < 8000:
+                sent += pool.map(made_up, range(1000))
         check(
             "a new made-up cookie for every request doesn't help",
-            429 in answers,
-            f"{answers.count(429)} of {len(answers)} refused",
+            429 in sent,
+            f"{sent.count(429)} of {len(sent)} refused",
         )
 
 

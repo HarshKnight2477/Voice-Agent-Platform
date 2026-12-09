@@ -60,6 +60,10 @@ class SessionResponse(BaseModel):
     user_id: uuid.UUID
     organization_id: uuid.UUID | None
     csrf_token: str
+    needs_code: bool = Field(
+        default=False,
+        description="Password accepted; send the code from the authenticator app next",
+    )
 
 
 class SwitchOrganizationRequest(BaseModel):
@@ -94,8 +98,10 @@ def _ttl(settings: Settings) -> timedelta:
     return timedelta(hours=settings.session_ttl_hours)
 
 
-def _set_session_cookies(response: Response, token: str, settings: Settings) -> str:
-    max_age = settings.session_ttl_hours * 3600
+def _set_session_cookies(
+    response: Response, token: str, settings: Settings, max_age: int | None = None
+) -> str:
+    max_age = max_age or settings.session_ttl_hours * 3600
     csrf = csrf_token_for(token, settings.app_secret_key.get_secret_value())
     response.set_cookie(
         SESSION_COOKIE,
@@ -228,9 +234,16 @@ async def login(
         )
     except service.InvalidCredentialsError:
         raise AppError(401, "invalid_credentials", "Email or password is incorrect.") from None
-    csrf = _set_session_cookies(response, session.token, settings)
+    if session.needs_code:  # the cookie is good only for /auth/second-step, for 5 minutes
+        wait = int(service.WAIT_FOR_CODE.total_seconds())
+        csrf = _set_session_cookies(response, session.token, settings, max_age=wait)
+    else:
+        csrf = _set_session_cookies(response, session.token, settings)
     return SessionResponse(
-        user_id=session.user_id, organization_id=session.organization_id, csrf_token=csrf
+        user_id=session.user_id,
+        organization_id=session.organization_id,
+        csrf_token=csrf,
+        needs_code=session.needs_code,
     )
 
 

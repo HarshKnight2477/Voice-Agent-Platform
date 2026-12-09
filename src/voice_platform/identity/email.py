@@ -55,6 +55,9 @@ _SUBJECTS = {
     "service_no_credit": "An AI service is out of credit",
     "platform_changed": "Your platform's settings were changed",
     "service_too_busy": "An AI service can't keep up with your calls",
+    "two_step_on": "Two-step sign-in is on",
+    "two_step_off": "Two-step sign-in was switched off",
+    "backup_code_used": "A backup code was used to sign in",
 }
 _BODIES = {
     "verify_email": "Confirm your email address by opening this link:",
@@ -88,6 +91,18 @@ _BODIES = {
     "service_no_credit": (
         "An online AI service says your account is out of credit, so calls that need it are "
         "failing. Add credit on the service's website, or switch to another service here:"
+    ),
+    "two_step_on": (
+        "Signing in to your account now needs a code from your authenticator app. Every other "
+        "browser was signed out. If this wasn't you, reset your password now:"
+    ),
+    "two_step_off": (
+        "Signing in to your account needs only the password again. If this wasn't you, reset "
+        "your password now and switch two-step sign-in back on:"
+    ),
+    "backup_code_used": (
+        "Somebody signed in to your account with one of your backup codes. If it wasn't you, "
+        "reset your password now. Each code works once; make new ones on your account page:"
     ),
     "platform_changed": (
         "Somebody signed in as you changed the AI services, or who may sign up. If it wasn't "

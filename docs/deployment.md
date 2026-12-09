@@ -28,7 +28,10 @@ to the API and everything else to the dashboard, so the browser only ever sees o
 2. `cp deploy/.env.example deploy/.env` and fill in every value (secrets as hex).
 3. `cd deploy && docker compose up -d --build`. Migrations run first; the API and worker
    start only after they succeed.
-4. Sign up with `OPERATOR_EMAIL` and confirm it. Open **AI services**: paste a key for each of
+4. Sign up with `OPERATOR_EMAIL` and confirm it. Turn on two-step sign-in under **Account**
+   (the AI services page can't be changed without it). Keep the backup codes away from the
+   phone. Lost both: `docker compose run --rm migrate python -m voice_platform.cli two-step-off
+   EMAIL`. Open **AI services**: paste a key for each of
    listening, speaking, thinking and document search, test it and use it. Calls work once the
    first three are connected. Who may sign up and calls at once over all businesses are set
    there too (closed by default).

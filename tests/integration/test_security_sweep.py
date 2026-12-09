@@ -46,6 +46,8 @@ PUBLIC = {
     ("GET", "/api/v1/auth/signup-options"),
     ("POST", "/api/v1/auth/password-reset/request"),
     ("POST", "/api/v1/auth/password-reset/confirm"),
+    # Needs the session from a right password, which nothing else accepts (test_two_step.py).
+    ("POST", "/api/v1/auth/second-step"),
 }
 
 # Signed in, but open to any member whatever their role: about the person, not the business,
@@ -57,6 +59,11 @@ ANY_MEMBER = {
     ("DELETE", "/api/v1/auth/sessions/{session_id}"),
     ("POST", "/api/v1/auth/verify-email"),
     ("POST", "/api/v1/auth/verify-email/resend"),
+    ("GET", "/api/v1/auth/two-step"),
+    ("POST", "/api/v1/auth/two-step/start"),
+    ("POST", "/api/v1/auth/two-step/on"),
+    ("POST", "/api/v1/auth/two-step/off"),
+    ("POST", "/api/v1/auth/two-step/backup-codes"),
     ("GET", "/api/v1/me"),
     ("POST", "/api/v1/invitations/accept"),
 }

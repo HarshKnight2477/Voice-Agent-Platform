@@ -26,7 +26,13 @@ async def hosted(app_sessions: async_sessionmaker[AsyncSession]) -> AsyncIterato
             )
 
     await clean()
-    gen = make_harness(app_sessions, app_env=Environment.PRODUCTION, operator_email=BOSS)
+    # Two-step sign-in for the operator has its own tests (test_two_step.py).
+    gen = make_harness(
+        app_sessions,
+        app_env=Environment.PRODUCTION,
+        operator_email=BOSS,
+        operator_two_step="optional",
+    )
     yield await gen.__anext__()
     await gen.aclose()
     await clean()

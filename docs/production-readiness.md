@@ -16,7 +16,6 @@ ready for paying customers yet.** The software is in good shape; what is missing
 | Missing | Until then |
 |---|---|
 | Shared file storage (S3-compatible) | Recordings stay off with LiveKit Cloud |
-| Two-step sign-in | Password only, with limits on attempts. Matters most for the operator's account |
 | Pages for team members and business settings | Only through the API |
 | Deleting a business or an account | By hand in the database |
 | A second speech provider and a second server | An outage there means an apology, or no service |
@@ -39,5 +38,6 @@ ready for paying customers yet.** The software is in good shape; what is missing
 | Told when something breaks | Partly | Emails for backups and disk. An outside uptime monitor still has to be set up |
 | Automatic checks on GitHub | Tested | Passed on the push of 8.6 |
 | Who may sign up | Tested | Closed when hosted, confirmed email required (9.1) |
-| Attacks on a hosted copy | Tested | 39 of 39 (`scripts/security_check.py`, 9.1) |
+| Attacks on a hosted copy | Tested | `scripts/security_check.py` (9.1, 9.2) |
+| Two-step sign-in | Tested | Required for the operator when hosted; on for anybody who wants it (9.2) |
 | An AI service that is too busy | Tested with stand-ins | Calls carry on (9.1) |
