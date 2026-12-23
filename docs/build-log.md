@@ -896,7 +896,11 @@ For showing the platform to somebody elsewhere without renting a server.
   public code.
 - New accounts start with their own empty business (tested again: agents, isolation, sign-up).
 
-**Checked**: a rehearsal on this PC with the built website; 179 integration, 482 unit, 27 web tests.
+**Checked**: 179 integration, 482 unit, 27 web tests. Then the built website on this PC through the
+public link: signing up, an empty agents list, the demo clinic's agent not found, making an agent,
+and a voice call over LiveKit Cloud. The site on Vercel: pages, limits on who gets in, and that
+strangers and test accounts are refused. Found on the way: a visitor without a known address broke
+sign-up, and the website called that "switched off". Both fixed.
 
 **Limits**: this PC must be on. Voice calls over the internet need LiveKit Cloud keys. No emails are
 sent. Vercel takes uploads up to 4.5 MB, and its free plan is for non-commercial use.

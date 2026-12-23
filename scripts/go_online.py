@@ -124,7 +124,7 @@ def main() -> None:
         "COOKIE_SECURE": "true",
         "SIGNUP": "listed",
         # The test accounts' password is in the code: they work on this computer only.
-        "REFUSED_EMAIL_DOMAINS": '["example.com"]',
+        "REFUSED_EMAIL_DOMAINS": '["example.com", "online-check.dev"]',
         # The API for this computer already does these jobs.
         "KNOWLEDGE_WORKER_IN_API": "false",
         "AGENT_TESTS_WORKER_IN_API": "false",

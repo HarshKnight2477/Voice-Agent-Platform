@@ -41,5 +41,7 @@ describe("forward", () => {
       expect((await answer.json()).code).toBe("server_off");
     }
     expect((await forward(request(), {})).status).toBe(503);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("oops", { status: 500 })));
+    expect((await forward(request(), TO)).status).toBe(500);
   });
 });

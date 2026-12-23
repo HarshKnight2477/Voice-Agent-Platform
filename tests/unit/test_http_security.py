@@ -140,8 +140,8 @@ async def test_only_the_website_is_answered_and_visitors_are_counted_apart() -> 
 
     @app.get("/api/who")
     async def who(request: Request) -> dict[str, object]:
-        assert request.client
-        return {"ip": request.client.host, "secret": "x-web-proxy-secret" in request.headers}
+        ip = request.client.host if request.client else None
+        return {"ip": ip, "secret": "x-web-proxy-secret" in request.headers}
 
     async with _client(app) as c:
         assert (await c.get("/api/who")).status_code == 404
@@ -150,4 +150,4 @@ async def test_only_the_website_is_answered_and_visitors_are_counted_apart() -> 
         there = await c.get("/api/who", headers=ok | {"x-web-client-ip": "198.51.100.4"})
         assert there.json() == {"ip": "198.51.100.4", "secret": False}
         made_up = await c.get("/api/who", headers=ok | {"x-web-client-ip": "nonsense"})
-        assert made_up.json()["ip"] == "unknown"
+        assert made_up.json()["ip"] is None

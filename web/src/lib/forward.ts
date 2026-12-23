@@ -35,8 +35,9 @@ export async function forward(request: Request, to: { origin?: string; secret?: 
   } catch {
     return off();
   }
-  // The API always names each answer; without that, the tunnel answered because nobody else did.
-  if (!answer.headers.has("x-request-id")) return off();
+  // The API names each answer, except when it fails itself (500). Any other answer without a
+  // name comes from the tunnel, because the API isn't there.
+  if (!answer.headers.has("x-request-id") && answer.status !== 500) return off();
   const back = new Headers(answer.headers);
   for (const name of ["content-encoding", "content-length", "transfer-encoding", "connection"]) back.delete(name);
   return new Response(answer.body, { status: answer.status, headers: back });

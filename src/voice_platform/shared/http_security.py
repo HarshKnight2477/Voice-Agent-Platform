@@ -99,16 +99,17 @@ class WebsiteOnlyMiddleware:
             else:
                 await send({"type": "websocket.close", "code": 1008})
             return
-        address = headers.get(self.ADDRESS_HEADER, b"").decode("latin-1").strip()
+        client: tuple[str, int] | None
         try:
-            ipaddress.ip_address(address)
+            address = headers.get(self.ADDRESS_HEADER, b"").decode("latin-1").strip()
+            client = (str(ipaddress.ip_address(address)), 0)
         except ValueError:
-            address = "unknown"
+            client = None  # not known; never a word, because the database stores addresses
         hidden = (self.SECRET_HEADER, self.ADDRESS_HEADER)
         await self.app(
             {
                 **scope,
-                "client": (address, 0),
+                "client": client,
                 "headers": [h for h in scope["headers"] if h[0] not in hidden],
             },
             receive,
