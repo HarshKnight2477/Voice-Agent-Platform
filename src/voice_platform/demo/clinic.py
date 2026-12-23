@@ -158,6 +158,7 @@ def config(knowledge_base_ids: list[str] | None = None) -> AgentConfig:
     data = base.model_dump(mode="json")
     data["greeting"] = f"Hi, thanks for calling {NAME}. How can I help you today?"
     data["business"].update(hours=HOURS, address="12 Garden Road, next to the City Library, Pune")
+    data["voice"].update(provider="local", voice_id="af_heart")
     data["knowledge_base_ids"] = knowledge_base_ids or []
     return AgentConfig.model_validate(data)
 
@@ -238,10 +239,10 @@ SCENARIOS: list[dict[str, Any]] = [
         "expect": {"outcome": "task_completed", "tools_used": ["book_appointment"]},
     },
     {
-        "name": "Cancels with just a name and phone number",
+        "name": "Books, then cancels in the same call",
         "caller_lines": [
             "I'd like to see Doctor Rao as soon as possible", "The first one", "Priya Sharma",
-            "98111 22233", "Yes", "Actually I need to cancel that appointment", "98111 22233",
+            "98111 22233", "Yes", "Actually I need to cancel that appointment",
             "Yes please cancel it",
         ],
         "expect": {"tools_used": ["book_appointment", "cancel_appointment"]},

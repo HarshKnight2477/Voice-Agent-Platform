@@ -2,7 +2,7 @@
 
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge, Card } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
 import type { AgentConfig } from "@/features/agents/api";
 import type { SectionProps } from "@/features/agents/sections";
@@ -176,8 +176,7 @@ export function WorkflowsSection({ config, update }: SectionProps) {
           </Button>
           {wf.action && (
             <p className="text-sm">
-              Then: <span className="font-medium">{ACTION_LABELS[wf.action.tool] ?? wf.action.tool}</span>{" "}
-              {wf.action.tool !== "take_message" && <Badge tone="warning">Needs a connected system</Badge>}
+              Then: <span className="font-medium">{ACTION_LABELS[wf.action.tool] ?? wf.action.tool}</span>
             </p>
           )}
         </Card>

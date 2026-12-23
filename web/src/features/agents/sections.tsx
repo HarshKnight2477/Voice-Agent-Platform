@@ -337,7 +337,7 @@ export function VoiceSection({ config, update }: SectionProps) {
   return (
     <div className="space-y-5">
       {error && <Alert>{error}</Alert>}
-      {voices.data && voices.data.length > 0 && !voices.data.some((x) => x.id === v.voice_id) && (
+      {v.voice_id && voices.data && voices.data.length > 0 && !voices.data.some((x) => x.id === v.voice_id) && (
         <Alert tone="warning">
           The voice chosen earlier isn&apos;t available any more. Callers hear the closest one until you pick another.
         </Alert>
