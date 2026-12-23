@@ -2,12 +2,14 @@
 
 Uses the local Docker PostgreSQL. The dev database is never touched: tests create
 `<dbname>_test`, run every migration as the owner, connect as the restricted app role,
-and drop the database afterwards.
+and drop the database afterwards. To run parts of the suite at the same time, give each its own
+database with TEST_DB_SUFFIX.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
@@ -32,7 +34,7 @@ def _urls() -> tuple[URL, URL, URL]:
         pytest.skip("MIGRATION_DATABASE_URL not set")
     owner = make_url(to_async_url(str(settings.migration_database_url)))
     app = make_url(to_async_url(str(settings.database_url)))
-    test_db = f"{owner.database}_test"
+    test_db = f"{owner.database}_test{os.environ.get('TEST_DB_SUFFIX', '')}"
     return owner.set(database="postgres"), owner.set(database=test_db), app.set(database=test_db)
 
 

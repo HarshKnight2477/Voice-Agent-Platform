@@ -10,8 +10,10 @@ import pytest
 from pydantic import ValidationError
 from test_call_session import session, text, tools
 
-from voice_platform.agents.config_schema import AgentConfig, WorkflowStep
-from voice_platform.integrations.ports import Slot, SlotQuery
+from voice_platform.agent_tests.runner import SandboxCalendar
+from voice_platform.agents.config_schema import AgentConfig, DayHours, WorkflowStep
+from voice_platform.integrations.diary import CalendarSettings
+from voice_platform.integrations.ports import BookingRequest
 from voice_platform.runtime.workflow import check_answer, head_count, matches
 
 CALLBACK = {
@@ -35,28 +37,23 @@ async def test_workflow_drives_questions_checks_answers_and_runs_the_action() ->
     s, llm, sink, _ = session(
         [
             tools(("update_state", {"intent": "callback"})),
-            text("Sure. What's your name?"),
-            tools(("update_state", {"slots": {"name": "Raj Kumar"}})),
-            text("Thanks Raj. What number should we call?"),
+            text("We close at six. What's your name?"),
             tools(("update_state", {"slots": {"phone": "call me maybe"}})),
             text("Sorry, what's the number?"),
-            tools(("update_state", {"slots": {"phone": "+919811122233"}})),
-            text("And what is it about?"),
-            tools(("update_state", {"slots": {"topic": "Question about my order"}})),
-            text("Raj, +919811122233, about your order. Is that right?"),
-            text("Done, someone will call you back today."),
         ],
         workflows=[CALLBACK],
     )
     s.greeting()
-    await s.handle_user_turn("Can someone call me back?")
+    await s.handle_user_turn("When do you close, and can someone call me back?")
     assert s.state.workflow_key == "callback"
     assert "What's your name?" in s.state.workflow_note
     # The instruction reaches the model in the call-state block.
     assert "What's your name?" in llm.requests[-1].system[-1].text
 
-    await s.handle_user_turn("Raj Kumar")
-    assert "What number should we call?" in s.state.workflow_note
+    asked = len(llm.requests)
+    r = await s.handle_user_turn("Raj Kumar")
+    assert r.say == "Thank you. What number should we call?"
+    assert len(llm.requests) == asked  # a plain answer: the next question needs no model
 
     await s.handle_user_turn("call me maybe")
     assert "phone" not in s.state.slots  # rejected: not a phone number
@@ -131,16 +128,13 @@ def test_triggers_and_validation() -> None:
 async def test_code_words_the_readback_and_the_closing_and_keeps_the_action_tool() -> None:
     s, llm, sink, _ = session(
         [
-            text("What's your name?"),
-            text("Got it. Best number?"),
-            text("And what's it about?"),
-            text("model text that should be replaced by the fixed readback"),
-            text("model text that should be replaced by the fixed closing"),
+            text("We're open till six. What's your name?"),
+            text("Six. Best number?"),
         ],
         workflows=[CALLBACK],
     )
     s.greeting()
-    await s.handle_user_turn("I would like a callback please")
+    await s.handle_user_turn("I would like a callback please, how late are you open?")
     # The model is not offered the flow's action tool: the runtime runs it.
     assert "take_message" not in {t.name for t in llm.requests[-1].tools}
     await s.handle_user_turn("My name is Raj Kumar")
@@ -226,29 +220,27 @@ def test_head_count(said: str, expected: str | None) -> None:
     assert head_count(said) == expected
 
 
-class _Calendar:
-    """Half-hourly tables; 20:00 is taken."""
-
-    async def find_slots(self, query: SlotQuery, limit: int = 4) -> list[Slot]:
-        tz = ZoneInfo("Asia/Kolkata")
-        base = datetime.combine(query.day, time(19, 0), tz)
-        starts = [base + timedelta(minutes=30 * i) for i in range(5) if i != 2]
-        if query.preferred_time is not None:
-            want = datetime.combine(query.day, query.preferred_time, tz)
-            starts.sort(key=lambda s: abs((s - want).total_seconds()))
-        return [Slot(s, s + timedelta(hours=1)) for s in starts[:limit]]
-
-
-def _with_calendar(s: Any) -> Any:
-    s._services["scheduling"] = _Calendar()
+async def _with_calendar(s: Any) -> Any:
+    """Half-hourly tables from 7 pm; 8 pm on Monday is taken."""
+    hours = [DayHours(open=time(19), close=time(23))]
+    business = s.config.business.model_copy(update={"hours": {"mon": hours}})
+    config = s.config.model_copy(update={"business": business})
+    cal = SandboxCalendar(
+        config, CalendarSettings(reservation_minutes=30, seats_per_slot=2), s._clock
+    )
+    today = cal.diary.today
+    monday = today + timedelta(days=(7 - today.weekday()) % 7 or 7)
+    at = datetime.combine(monday, time(20), ZoneInfo("Asia/Kolkata"))
+    await cal.book(BookingRequest("reservation", at, 2, "Raj", None, "", "", None, "k"))
+    s._services["scheduling"] = cal
     return s
 
 
 async def test_a_taken_time_is_found_in_code_and_free_times_are_offered() -> None:
     s, _, _, _ = session([text("Lovely, what time?"), text("I'll check.")], workflows=[BOOKING])
-    _with_calendar(s)
+    await _with_calendar(s)
     s.greeting()
-    await s.handle_user_turn("A reservation for Monday please")
+    await s.handle_user_turn("A reservation for next Monday please")
     r = await s.handle_user_turn("8 pm")
     assert (
         r.say == "Sorry, 8 pm isn't free. I can do 7:30 pm or 8:30 pm. Which would suit you better?"
@@ -275,5 +267,5 @@ async def test_details_from_the_caller_are_not_overwritten_by_the_model() -> Non
 async def test_a_promise_to_check_is_replaced_by_the_next_question() -> None:
     s, _, _, _ = session([text("Let me check that for you, one moment.")], workflows=[BOOKING])
     s.greeting()
-    r = await s.handle_user_turn("Can I make a reservation?")
+    r = await s.handle_user_turn("Can I make a reservation, and do you have parking?")
     assert r.say == "Which day?"

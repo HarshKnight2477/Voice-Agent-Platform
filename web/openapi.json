@@ -4124,6 +4124,27 @@
     }
    }
   },
+  "/api/v1/bookings/calendar": {
+   "get": {
+    "tags": [
+     "integrations"
+    ],
+    "summary": "Booking Calendar",
+    "operationId": "booking_calendar_api_v1_bookings_calendar_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BookingCalendarOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/bookings": {
    "get": {
     "tags": [
@@ -5229,6 +5250,48 @@
     ],
     "title": "Body_upload_document_api_v1_knowledge_bases__kb_id__documents_post"
    },
+   "BookingCalendarOut": {
+    "properties": {
+     "timezone": {
+      "type": "string",
+      "title": "Timezone"
+     },
+     "staff": {
+      "items": {
+       "$ref": "#/components/schemas/PersonOut"
+      },
+      "type": "array",
+      "title": "Staff"
+     },
+     "closed_dates": {
+      "items": {
+       "$ref": "#/components/schemas/ClosedDate"
+      },
+      "type": "array",
+      "title": "Closed Dates"
+     },
+     "away": {
+      "additionalProperties": {
+       "items": {
+        "type": "string",
+        "format": "date"
+       },
+       "type": "array"
+      },
+      "type": "object",
+      "title": "Away"
+     }
+    },
+    "type": "object",
+    "required": [
+     "timezone",
+     "staff",
+     "closed_dates",
+     "away"
+    ],
+    "title": "BookingCalendarOut",
+    "description": "What the calendar view needs besides the bookings."
+   },
    "BookingOut": {
     "properties": {
      "id": {
@@ -5281,6 +5344,10 @@
       "type": "string",
       "title": "Service"
      },
+     "staff": {
+      "type": "string",
+      "title": "Staff"
+     },
      "source": {
       "type": "string",
       "title": "Source"
@@ -5314,6 +5381,7 @@
      "customer_name",
      "customer_phone",
      "service",
+     "staff",
      "source",
      "call_id",
      "created_at"
@@ -6352,6 +6420,27 @@
      "flagged"
     ],
     "title": "ChunkOut"
+   },
+   "ClosedDate": {
+    "properties": {
+     "day": {
+      "type": "string",
+      "format": "date",
+      "title": "Day"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 80,
+      "title": "Reason",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "day"
+    ],
+    "title": "ClosedDate"
    },
    "CodeRequest": {
     "properties": {
@@ -8441,6 +8530,35 @@
     ],
     "title": "Permission"
    },
+   "PersonOut": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "role": {
+      "type": "string",
+      "title": "Role"
+     },
+     "hours": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/DayHours"
+       },
+       "type": "array"
+      },
+      "type": "object",
+      "title": "Hours"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "role",
+     "hours"
+    ],
+    "title": "PersonOut"
+   },
    "Personality": {
     "properties": {
      "tone": {
@@ -8789,6 +8907,12 @@
       "type": "string",
       "maxLength": 300,
       "title": "Recording Notice",
+      "default": ""
+     },
+     "emergency_number": {
+      "type": "string",
+      "pattern": "^[0-9]{0,6}$",
+      "title": "Emergency Number",
       "default": ""
      },
      "forbidden_topics": {
@@ -9353,6 +9477,12 @@
        }
       ],
       "title": "Organization Name"
+     },
+     "timezone": {
+      "type": "string",
+      "maxLength": 64,
+      "title": "Timezone",
+      "default": "UTC"
      },
      "invitation_token": {
       "anyOf": [
@@ -10517,7 +10647,7 @@
        "minLength": 2
       },
       "type": "array",
-      "maxItems": 10,
+      "maxItems": 40,
       "minItems": 1,
       "title": "Triggers"
      },
@@ -10605,7 +10735,8 @@
        "phone",
        "date",
        "time",
-       "number"
+       "number",
+       "staff"
       ],
       "title": "Kind",
       "default": "text"

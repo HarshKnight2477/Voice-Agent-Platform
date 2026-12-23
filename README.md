@@ -52,6 +52,8 @@ Businesses keep their phone provider (Vobiz, Plivo, Exotel, an office phone syst
 
 `uv run python scripts/e2e_phone_call.py` places a real SIP call into a local agent and checks the answer (no carrier needed).
 
+**Show a ready-made demo:** `uv run python scripts/demo_clinic.py you@example.com` adds a clinic with four doctors, a filled calendar and a published Clinic Scheduler to your account. Choose Sunrise Family Clinic in the business menu, open the agent and start a test call.
+
 **Call your agent from a softphone on this PC (free):** run `uv run python scripts/demo_softphone_setup.py`, install [MicroSIP](https://www.microsip.org/downloads) (`winget install MicroSIP.MicroSIP`), add an account with **SIP Server empty**, Username `demo`, Domain `127.0.0.1` (the local SIP service doesn't accept registrations, so leaving the server empty stops MicroSIP from trying), then dial `+919800000001`.
 `uv run python scripts/e2e_phone_features.py` tests outgoing calls, transfers and recordings the same way (start the recorder first: `docker compose --profile recording up -d`).
 

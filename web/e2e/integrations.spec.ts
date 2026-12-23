@@ -42,5 +42,8 @@ test("a business connects its booking calendar and test outbox, then sees its bo
 
   await page.getByRole("link", { name: "Bookings" }).first().click();
   await expect(page.getByRole("heading", { name: "Bookings", level: 1 })).toBeVisible();
+  // It opens on the day calendar; the list is one click away.
+  await expect(page.getByRole("group", { name: "Day" })).toBeVisible();
+  await page.getByRole("tab", { name: "List" }).or(page.getByRole("button", { name: "List" })).click();
   await expect(page.getByText("No bookings in this period")).toBeVisible();
 });

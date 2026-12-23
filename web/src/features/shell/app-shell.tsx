@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { ConfirmEmail } from "@/features/auth/confirm-email";
 import { useMe, useSignOut } from "@/features/auth/session";
+import { BusinessSwitcher } from "@/features/shell/business-switcher";
 import { ThemeToggle } from "@/features/shell/theme-toggle";
 import { cn } from "@/lib/cn";
 
@@ -71,7 +72,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  const org = me.memberships.find((m) => m.organization_id === me.active_organization_id);
   const initials = (me.full_name || me.email).slice(0, 1).toUpperCase();
   const doSignOut = () => signOut.mutate(undefined, { onSettled: () => router.replace("/sign-in") });
 
@@ -120,9 +120,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Link href="/home" className="px-2">
           <Logo tone="light" />
         </Link>
-        <div className="mt-6 mb-4 rounded-lg bg-nav-2 px-3 py-2.5">
-          <p className="text-[11px] font-semibold tracking-wider text-nav-muted uppercase">Business</p>
-          <p className="truncate text-sm font-medium text-nav-text">{org?.organization_name ?? "Your business"}</p>
+        <div className="mt-6 mb-4">
+          <BusinessSwitcher me={me} />
         </div>
         <div className="flex-1">
           <NavLinks />
@@ -147,7 +146,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       {menuOpen && (
         <div className="fixed inset-x-0 top-[60px] z-30 space-y-4 bg-nav px-4 pt-2 pb-5 shadow-card md:hidden">
-          <p className="px-3 text-sm font-medium text-nav-text">{org?.organization_name}</p>
+          <BusinessSwitcher me={me} />
           <NavLinks onNavigate={() => setMenuOpen(false)} />
           {footer}
         </div>

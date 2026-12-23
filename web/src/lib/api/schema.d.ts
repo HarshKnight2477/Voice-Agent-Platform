@@ -1278,6 +1278,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bookings/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Booking Calendar */
+        get: operations["booking_calendar_api_v1_bookings_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bookings": {
         parameters: {
             query?: never;
@@ -1745,6 +1762,22 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /**
+         * BookingCalendarOut
+         * @description What the calendar view needs besides the bookings.
+         */
+        BookingCalendarOut: {
+            /** Timezone */
+            timezone: string;
+            /** Staff */
+            staff: components["schemas"]["PersonOut"][];
+            /** Closed Dates */
+            closed_dates: components["schemas"]["ClosedDate"][];
+            /** Away */
+            away: {
+                [key: string]: string[];
+            };
+        };
         /** BookingOut */
         BookingOut: {
             /**
@@ -1776,6 +1809,8 @@ export interface components {
             customer_phone: string | null;
             /** Service */
             service: string;
+            /** Staff */
+            staff: string;
             /** Source */
             source: string;
             /** Call Id */
@@ -2143,6 +2178,19 @@ export interface components {
             token_count: number;
             /** Flagged */
             flagged: boolean;
+        };
+        /** ClosedDate */
+        ClosedDate: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** CodeRequest */
         CodeRequest: {
@@ -3006,6 +3054,17 @@ export interface components {
          * @enum {string}
          */
         Permission: "org.read" | "org.update" | "org.delete" | "billing.manage" | "members.read" | "members.invite" | "members.update_role" | "members.remove" | "agents.read" | "agents.write" | "agents.publish" | "knowledge.read" | "knowledge.write" | "phone_numbers.read" | "phone_numbers.manage" | "calls.read" | "calls.outbound" | "calls.transcript.read" | "recordings.read" | "recordings.download" | "analytics.read" | "usage.read" | "integrations.manage" | "api_keys.manage" | "audit.read";
+        /** PersonOut */
+        PersonOut: {
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** Hours */
+            hours: {
+                [key: string]: components["schemas"]["DayHours"][];
+            };
+        };
         /** Personality */
         Personality: {
             /** @default friendly */
@@ -3156,6 +3215,11 @@ export interface components {
              * @default
              */
             recording_notice: string;
+            /**
+             * Emergency Number
+             * @default
+             */
+            emergency_number: string;
             /** Forbidden Topics */
             forbidden_topics?: string[];
         };
@@ -3373,6 +3437,11 @@ export interface components {
             full_name: string;
             /** Organization Name */
             organization_name?: string | null;
+            /**
+             * Timezone
+             * @default UTC
+             */
+            timezone: string;
             /** Invitation Token */
             invitation_token?: string | null;
         };
@@ -3883,7 +3952,7 @@ export interface components {
              * @default text
              * @enum {string}
              */
-            kind: "text" | "name" | "phone" | "date" | "time" | "number";
+            kind: "text" | "name" | "phone" | "date" | "time" | "number" | "staff";
         };
     };
     responses: never;
@@ -6700,6 +6769,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorizeOut"];
+                };
+            };
+        };
+    };
+    booking_calendar_api_v1_bookings_calendar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingCalendarOut"];
                 };
             };
         };

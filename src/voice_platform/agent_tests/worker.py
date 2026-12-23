@@ -21,6 +21,8 @@ from voice_platform.agent_tests.scenarios import Expectations
 from voice_platform.agents.config_schema import AgentConfig
 from voice_platform.agents.models import Agent, AgentVersion
 from voice_platform.infrastructure.database import tenant_transaction
+from voice_platform.integrations.diary import CalendarSettings
+from voice_platform.integrations.resolve import NATIVE_CALENDAR, active_integrations
 from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
 from voice_platform.runtime.llm import LLMProvider
 from voice_platform.runtime.session import SessionIdentity
@@ -118,6 +120,11 @@ async def process_run(
     if kb_ids and retriever is not None:
         knowledge = CallKnowledge(retriever, org, kb_ids)
 
+    native = next(
+        (i for i in await active_integrations(sm, org) if i.provider == NATIVE_CALENDAR), None
+    )
+    calendar = CalendarSettings.from_dict(native.settings if native else None)
+
     results, passed, tokens = [], 0, [0, 0]
     for sc_id, name, lines, expect in snapshot:
         try:
@@ -129,6 +136,7 @@ async def process_run(
                 expect=Expectations.model_validate(expect),
                 identity=SessionIdentity(*identity_base, f"test-{job.run_id.hex[:8]}"),
                 knowledge=knowledge,
+                calendar=calendar,
             )
             entry = r.as_json(sc_id)
             passed += r.passed

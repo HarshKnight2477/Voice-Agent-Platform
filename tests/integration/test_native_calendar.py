@@ -220,3 +220,59 @@ async def test_restaurant_flow_books_the_built_in_calendar(
             )
         ).one()
     assert row.party_size == 4 and row.starts_at.astimezone(IST).time() == time(20, 30)
+
+
+# ---------------------------------------------------------------- a clinic's diary
+
+
+def clinic_calendar(sm: async_sessionmaker[AsyncSession], org: uuid.UUID) -> NativeCalendar:
+    from voice_platform.demo import clinic
+
+    return NativeCalendar(
+        sm,
+        org,
+        clinic.config(),
+        CalendarSettings.from_dict(clinic.calendar(NOW.date())),
+        clock=lambda: NOW.astimezone(UTC),
+    )
+
+
+def visit(day: int, hour: int, staff: str, name: str = "Priya Sharma") -> BookingRequest:
+    at = datetime(2026, 12, day, hour, tzinfo=IST)
+    return BookingRequest(
+        "appointment", at, 1, name, "+91 98111 22233", "", "", None, uuid.uuid4().hex, staff
+    )
+
+
+async def test_each_doctor_has_their_own_diary(
+    app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
+) -> None:
+    cal = clinic_calendar(app_sessions, await new_org(owner_engine))
+    first = await cal.book(visit(2, 11, "Dr. Rao"))
+    assert first.staff == "Dr. Rao"
+    with pytest.raises(IntegrationError) as taken:
+        await cal.book(visit(2, 11, "Dr. Rao", "Raj Kumar"))
+    assert taken.value.kind == "conflict"
+    assert (await cal.book(visit(2, 11, "Dr. Mehta", "Raj Kumar"))).staff == "Dr. Mehta"
+    # Tuesday isn't Dr. Mehta's day: the next free time is Wednesday, past the one just taken.
+    query = SlotQuery("appointment", datetime(2026, 12, 1).date(), None, staff="Dr. Mehta")
+    assert await cal.find_slots(query) == []
+    free = await cal.next_free(query)
+    assert free[0].starts_at.astimezone(IST).date().day == 2 and free[0].staff == "Dr. Mehta"
+
+
+async def test_a_visit_is_found_by_name_and_phone_and_keeps_its_doctor(
+    app_sessions: async_sessionmaker[AsyncSession], owner_engine: AsyncEngine
+) -> None:
+    cal = clinic_calendar(app_sessions, await new_org(owner_engine))
+    booked = await cal.book(visit(2, 11, "Dr. Mehta"))
+    assert await cal.find_bookings("Priya Sharma", "9000000000") == []
+    assert await cal.find_bookings("Raj Kumar", "9811122233") == []
+    [found] = await cal.find_bookings("priya", "098111 22233")
+    assert found.reference == booked.reference
+    moved = await cal.reschedule(
+        found.reference, "Priya Sharma", datetime(2026, 12, 4, 11, tzinfo=IST)
+    )
+    assert moved.staff == "Dr. Mehta"
+    other = clinic_calendar(app_sessions, await new_org(owner_engine))
+    assert await other.find_bookings("Priya Sharma", "9811122233") == []  # another business

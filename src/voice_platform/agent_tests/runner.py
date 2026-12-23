@@ -9,13 +9,21 @@ business's own tools and connected apps are not offered. Knowledge bases are rea
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, time
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from voice_platform.agent_tests.scenarios import Expectations, Transcript, evaluate
-from voice_platform.agents.config_schema import AgentConfig
+from voice_platform.agents.config_schema import AgentConfig, DayHours
+from voice_platform.integrations.diary import (
+    DAY_KEYS,
+    CalendarSettings,
+    Diary,
+    phone_key,
+    same_person,
+)
+from voice_platform.integrations.native_calendar import days_to_try, nearest
 from voice_platform.integrations.ports import (
     BookingConfirmation,
     BookingRequest,
@@ -33,90 +41,90 @@ from voice_platform.tools.catalog import PLATFORM_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
 
-_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-SLOT_MINUTES = 30
-
 
 class SandboxCalendar:
-    """A diary with every half hour free during opening hours (all day if none are set)."""
+    """The business's own booking rules (diary.py) over a diary that starts empty and is
+    thrown away afterwards. With no opening hours set, every day is open all day."""
 
-    def __init__(self, config: AgentConfig) -> None:
-        self._config = config
-        self._tz = ZoneInfo(config.business.timezone)
+    def __init__(
+        self,
+        config: AgentConfig,
+        settings: CalendarSettings | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        if not config.business.hours:
+            all_day = [DayHours(open=time(0, 0), close=time(23, 59))]
+            business = config.business.model_copy(
+                update={"hours": dict.fromkeys(DAY_KEYS, all_day)}
+            )
+            config = config.model_copy(update={"business": business})
+        settings = settings or CalendarSettings()
+        self.diary = Diary(config, replace(settings, max_party_size=500), clock)
         self.booked: dict[str, BookingConfirmation] = {}
 
-    def _slots(self, query: SlotQuery) -> list[datetime]:
-        ranges = self._config.business.hours.get(_DAYS[query.day.weekday()], [])  # type: ignore[call-overload]
-        if not self._config.business.hours:
-            spans = [(datetime.min.time(), None)]
-        else:
-            spans = [(r.open, r.close) for r in ranges]
-        out: list[datetime] = []
-        for open_, close in spans:
-            at = datetime.combine(query.day, open_, self._tz)
-            end = datetime.combine(query.day, close, self._tz) if close else at + timedelta(days=1)
-            while at < end:
-                out.append(at)
-                at += timedelta(minutes=SLOT_MINUTES)
-        taken = {b.starts_at for b in self.booked.values()}
-        return [s for s in out if s not in taken]
-
     async def find_slots(self, query: SlotQuery, limit: int = 4) -> list[Slot]:
-        free = self._slots(query)
-        if query.preferred_time is not None:
-            want = datetime.combine(query.day, query.preferred_time, self._tz)
-            free.sort(key=lambda s: abs((s - want).total_seconds()))
-        return [Slot(s, s + timedelta(minutes=SLOT_MINUTES)) for s in free[:limit]]
+        self.diary.check_window(query.day)
+        free = self.diary.free(list(self.booked.values()), query)
+        return nearest(free, query.day, query.preferred_time, self.diary)[:limit]
+
+    async def next_free(self, query: SlotQuery, limit: int = 2) -> list[Slot]:
+        out: list[Slot] = []
+        for day in days_to_try(self.diary, query):
+            found = await self.find_slots(replace(query, day=day), limit=1)
+            out += found
+            if len(out) >= limit:
+                break
+        return out
+
+    async def find_bookings(self, customer_name: str, phone: str) -> list[BookingConfirmation]:
+        return sorted(
+            (
+                b
+                for b in self.booked.values()
+                if phone_key(b.customer_phone) == phone_key(phone)
+                and same_person(b.customer_name, customer_name)
+            ),
+            key=lambda b: b.starts_at,
+        )
 
     async def book(self, request: BookingRequest) -> BookingConfirmation:
-        local = request.starts_at.astimezone(self._tz)
-        free = self._slots(SlotQuery(kind=request.kind, day=local.date()))
-        if local not in free:
-            raise IntegrationError("conflict", "That time isn't available.")
+        start = request.starts_at.astimezone(self.diary.tz)
+        person = self.diary.someone_for(
+            list(self.booked.values()), request.kind, start, request.party_size, request.staff
+        )
         ref = f"T{len(self.booked) + 1:04d}"
         self.booked[ref] = BookingConfirmation(
             reference=ref,
-            starts_at=local,
-            ends_at=local + timedelta(minutes=SLOT_MINUTES),
+            starts_at=start,
+            ends_at=start + self.diary.length(request.kind, person),
             party_size=request.party_size,
             customer_name=request.customer_name,
             kind=request.kind,
             customer_phone=request.customer_phone,
+            staff=person.name if person else "",
         )
         return self.booked[ref]
 
-    def _find(self, reference: str) -> BookingConfirmation:
-        if reference not in self.booked:
-            raise IntegrationError("not_found", "No booking with that reference.")
-        return self.booked[reference]
-
     async def lookup(self, reference: str) -> BookingConfirmation:
-        return self._find(reference)
+        found = self.booked.get(reference.strip().upper())
+        if found is None:
+            raise IntegrationError("not_found", "No booking with that reference.")
+        return found
 
     async def cancel(self, reference: str, customer_name: str) -> BookingConfirmation:
-        return self.booked.pop(self._find(reference).reference)
+        return self.booked.pop((await self.lookup(reference)).reference)
 
     async def reschedule(
         self, reference: str, customer_name: str, new_start: datetime
     ) -> BookingConfirmation:
-        old = self.booked.pop(self._find(reference).reference)
-        try:
-            return await self.book(
-                BookingRequest(
-                    kind=old.kind,
-                    starts_at=new_start,
-                    party_size=old.party_size,
-                    customer_name=old.customer_name,
-                    customer_phone=old.customer_phone,
-                    service="",
-                    notes="",
-                    call_id=None,
-                    idempotency_key="",
-                )
-            )
-        except IntegrationError:
-            self.booked[old.reference] = old
-            raise
+        old = await self.lookup(reference)
+        others = [b for b in self.booked.values() if b.reference != old.reference]
+        start = new_start.astimezone(self.diary.tz)
+        person = self.diary.someone_for(others, old.kind, start, old.party_size, old.staff)
+        self.booked[old.reference] = replace(
+            old, starts_at=start, ends_at=start + self.diary.length(old.kind, person)
+        )
+        return self.booked[old.reference]
 
 
 @dataclass
@@ -174,18 +182,30 @@ async def run_scenario(
     expect: Expectations,
     identity: SessionIdentity,
     knowledge: Any | None = None,
+    calendar: CalendarSettings | None = None,
+    booked: list[BookingRequest] | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> ScenarioResult:
     registry = ToolRegistry(PLATFORM_TOOLS)
     outbox = SandboxOutbox()
+    diary = SandboxCalendar(config, calendar, clock)
+    for request in booked or ():
+        await diary.book(request)
     services: dict[str, Any] = {
-        "scheduling": SandboxCalendar(config),
+        "scheduling": diary,
         "message_sink": outbox,
         "messaging": outbox,
     }
     if knowledge is not None:
         services["knowledge"] = knowledge
     session = CallSession(
-        identity, config, llm, registry, ToolGateway(registry, _NoAudit()), services=services
+        identity,
+        config,
+        llm,
+        registry,
+        ToolGateway(registry, _NoAudit()),
+        services=services,
+        clock=clock or (lambda: datetime.now(UTC)),
     )
     t = Transcript()
     tokens = [0, 0]

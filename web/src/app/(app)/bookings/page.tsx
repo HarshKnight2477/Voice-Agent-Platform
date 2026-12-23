@@ -7,9 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card, EmptyState, PageHeader, Skeleton, Tabs } from "@/components/ui/card";
 import { can, useMe } from "@/features/auth/session";
 import { problemText, useBookings, useSentMessages, type Booking } from "@/features/integrations/api";
+import { DayCalendar } from "@/features/bookings/day-calendar";
 import { useOrgKey } from "@/features/agents/queries";
 import { api, unwrap } from "@/lib/api/client";
 import { useQueryClient } from "@tanstack/react-query";
+
+const VIEWS = ["Calendar", "List"] as const;
 
 const RANGES = { Today: 1, "Next 7 days": 7, "Next 30 days": 30 } as const;
 type Range = keyof typeof RANGES;
@@ -29,6 +32,7 @@ const dayLabel = (d: Date) => {
 
 export default function BookingsPage() {
   const { data: me } = useMe();
+  const [view, setView] = useState<(typeof VIEWS)[number]>("Calendar");
   const [range, setRange] = useState<Range>("Next 7 days");
   const from = useMemo(() => startOfToday().toISOString(), []);
   const days = RANGES[range];
@@ -59,6 +63,11 @@ export default function BookingsPage() {
         }
       />
 
+      <Tabs tabs={VIEWS} value={view} onChange={setView} label="View" />
+      {view === "Calendar" && <DayCalendar />}
+
+      {view === "List" && (
+      <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs tabs={Object.keys(RANGES) as Range[]} value={range} onChange={setRange} label="Time range" />
         {bookings.data && (
@@ -90,6 +99,8 @@ export default function BookingsPage() {
           </Card>
         </section>
       ))}
+      </>
+      )}
 
       <section aria-labelledby="sent" className="space-y-2">
         <h2 id="sent" className="font-display text-lg font-semibold">
@@ -167,7 +178,10 @@ function BookingRow({ booking: b, canCancel }: { booking: Booking; canCancel: bo
               <Users className="size-3.5" aria-hidden /> Table for {b.party_size}
             </span>
           ) : (
-            <span>{b.service || "Appointment"}</span>
+            <span>
+              {b.service || "Appointment"}
+              {b.staff && ` · ${b.staff}`}
+            </span>
           )}
           {b.customer_phone && (
             <a className="inline-flex items-center gap-1 hover:underline" href={`tel:${b.customer_phone}`}>

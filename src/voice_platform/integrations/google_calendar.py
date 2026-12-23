@@ -36,6 +36,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.infrastructure.database import tenant_transaction
+from voice_platform.integrations.diary import Diary
 from voice_platform.integrations.models import Booking
 from voice_platform.integrations.native_calendar import NativeCalendar
 from voice_platform.integrations.ports import (
@@ -56,6 +57,7 @@ SCOPES = (
     "https://www.googleapis.com/auth/calendar.freebusy",
 )
 STATE_TTL_SECONDS = 600
+NEXT_FREE_OPEN_DAYS = 7  # Google is asked about at most this many days at once
 
 
 class GoogleSecrets(BaseModel):
@@ -346,6 +348,28 @@ class GoogleCalendarScheduling:
     ) -> bool:
         return all(not (s < slot_end and e > slot_start) for s, e in busy)
 
+    @property
+    def diary(self) -> Diary:
+        return self._native.diary
+
+    async def next_free(self, query: SlotQuery, limit: int = 2) -> list[Slot]:
+        days = (await self._native.free_by_day(query))[:NEXT_FREE_OPEN_DAYS]
+        if not days:
+            return []
+        everything = [slot for day in days for slot in day]
+        busy = await self._google.busy(
+            min(s.starts_at for s in everything), max(s.ends_at for s in everything)
+        )
+        out: list[Slot] = []
+        for day in days:
+            free = next((s for s in day if self._clear(s.starts_at, s.ends_at, busy)), None)
+            if free is not None:
+                out.append(free)
+        return out[:limit]
+
+    async def find_bookings(self, customer_name: str, phone: str) -> list[BookingConfirmation]:
+        return await self._native.find_bookings(customer_name, phone)
+
     async def find_slots(self, query: SlotQuery, limit: int = 4) -> list[Slot]:
         candidates = await self._native.find_slots(query, limit=200)
         if not candidates:
@@ -365,7 +389,8 @@ class GoogleCalendarScheduling:
         return free[:limit]
 
     async def book(self, request: BookingRequest) -> BookingConfirmation:
-        end = request.starts_at + self._native._duration(request.kind)
+        person = self.diary.person(request.staff) if request.kind == "appointment" else None
+        end = request.starts_at + self.diary.length(request.kind, person)
         busy = await self._google.busy(request.starts_at, end)
         if not self._clear(request.starts_at, end, busy):
             raise IntegrationError("conflict", "That time is now busy in the calendar.")
@@ -375,7 +400,8 @@ class GoogleCalendarScheduling:
         people = f" ({request.party_size} people)" if request.party_size > 1 else ""
         try:
             event_id = await self._google.create_event(
-                f"{request.customer_name}{people}",
+                f"{request.customer_name}{people}"
+                + (f" with {confirmation.staff}" if confirmation.staff else ""),
                 f"Booked by phone with {self._business}'s assistant. Reference "
                 f"{confirmation.reference}."
                 + (f" Phone {request.customer_phone}." if request.customer_phone else ""),

@@ -52,6 +52,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
               email: value("email"),
               password: value("password"),
               full_name: value("full_name"),
+              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
               ...(invitation
                 ? { invitation_token: invitation }
                 : { organization_name: value("organization_name") }),

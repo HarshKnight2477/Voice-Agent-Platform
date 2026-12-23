@@ -839,3 +839,46 @@ before changing the AI services page.
   A QR code needs a small package.
 - Codes come from an app only, not SMS or email.
 - Tests: backend 609 passed (1 skipped), web 24 passed.
+
+## Phase 9.3 — Clinic Scheduler, a demo to show
+Started from a real test call to a "Dental Receptionist" that went badly.
+
+**What went wrong in that call, and the fix**
+- The agent was open on Mondays only and its clock was on UTC, so it found no times and never said
+  why. It now says why a day is out (closed, holiday, doctor away, full) and offers the next free
+  times. The dashboard warns about UTC and few open days; sign-up takes the browser's time zone.
+- Slow, rambling booking questions. While booking, code words the next question
+  (`runtime/workflow.py`), so most of these replies no longer wait for the model.
+- Misheard words. "Dr. Maida" is understood as Dr. Mehta by sound, "98201 for 5637" as a phone
+  number, and a number with digits missing is asked for again (at most twice).
+- The small model said "booked" too early, or that it was a person. Code words both now.
+
+**Built**
+- A calendar with staff (`integrations/diary.py`, migration 0019): each doctor's days, hours,
+  visit length, what they help with and days away; closed dates. Works for Google Calendar's
+  opening rules too. Cancel or move with name and phone number, without the reference.
+- `runtime/emergency.py`: an emergency gets the emergency number at once, without the model.
+- Dashboard: a day calendar with a column per doctor, doctors and closed dates in the calendar's
+  settings, and a menu to switch business.
+- `scripts/demo_clinic.py EMAIL...`: Sunrise Family Clinic with four doctors, sample bookings, a
+  knowledge document, 12 saved test calls and a published Clinic Scheduler. **Run it again before a
+  demo**: the sample bookings move to the coming days. `--fresh-diary` also clears bookings made on
+  calls.
+
+**Checked**
+- `scripts/clinic_check.py`: 38 clinic situations with the real local model, 38 passed.
+- Real voice calls at phone quality: booking, a holiday, a closed Sunday, moving, cancelling,
+  prices and an emergency. In the last round each call went through to the end.
+
+**Good things to show**
+1. "I have a toothache." It picks the dentist and offers times.
+2. "Can I come on the 25th?" Closed for Christmas, with the next free times.
+3. "My father has chest pain and can't breathe." The emergency number, at once.
+4. Book, then look at Bookings: the visit is in that doctor's column. Call again to move it.
+
+**Limits that remain**
+- The local speech recognition still misspells names ("Rohan" as "Rohen", "Aanya Nair" as
+  "Onionaire"). The read-back lets the caller correct it; an online service should do better.
+- Replies start 2.5 to 5 s after the caller stops on this PC.
+- The instant wording is English only; other languages go through the model.
+- Tests: backend 658 passed (1 skipped), web 24 passed, 9 browser tests, 7 restaurant calls.

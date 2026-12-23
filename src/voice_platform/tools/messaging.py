@@ -55,9 +55,11 @@ class ConfirmationResult(BaseModel):
     channel: str
 
 
-def compose(business: str, kind: str, when: str, party: int, reference: str) -> str:
+def compose(
+    business: str, kind: str, when: str, party: int, reference: str, staff: str = ""
+) -> str:
     what = "table" if kind == "reservation" else "appointment"
-    people = f" for {party}" if kind == "reservation" else ""
+    people = f" for {party}" if kind == "reservation" else (f" with {staff}" if staff else "")
     return f"{business}: your {what}{people} on {when} is confirmed. Reference {reference}."[:320]
 
 
@@ -81,7 +83,12 @@ async def _send(ctx: ToolContext, args: ConfirmationArgs) -> ConfirmationResult:
         + local.strftime("%I:%M %p").lstrip("0").replace(":00", "").lower()
     )
     body = compose(
-        ctx.config.business.name, booking.kind, when, booking.party_size, booking.reference
+        ctx.config.business.name,
+        booking.kind,
+        when,
+        booking.party_size,
+        booking.reference,
+        booking.staff,
     )
     try:
         await messenger.send(

@@ -182,6 +182,7 @@ async def signup(
     organization_name: str,
     meta: RequestMeta,
     session_ttl: timedelta,
+    timezone: str = "UTC",
 ) -> SignupResult:
     """Create the user, their first organization (as OWNER) and a signed-in session."""
     email = normalize_email(email)
@@ -203,7 +204,10 @@ async def signup(
         await s.flush()
         s.add(
             Organization(
-                id=org_id, name=organization_name.strip(), slug=_slug_for(organization_name)
+                id=org_id,
+                name=organization_name.strip(),
+                slug=_slug_for(organization_name),
+                timezone=timezone,
             )
         )
         await s.flush()

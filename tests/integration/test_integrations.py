@@ -264,3 +264,37 @@ async def test_book_a_table_and_text_the_confirmation_on_a_call(
         ).one()
     assert row.to_address == "+919811122233" and row.status == "sent"
     assert row.body == compose("Sunrise Cafe", "reservation", "Tue 1 Dec at 7:30 pm", 4, ref)
+
+
+async def test_the_calendar_view_shows_who_can_be_booked(harness: Harness) -> None:
+    from voice_platform.demo import clinic
+
+    h = harness
+    acc = await signup(h, org="Calendar Clinic")
+    empty = (await h.client.get("/api/v1/bookings/calendar")).json()
+    assert empty == {"timezone": "UTC", "staff": [], "closed_dates": [], "away": {}}
+    r = await h.client.post(
+        "/api/v1/integrations",
+        json={"provider": "native_calendar", "settings": clinic.calendar()},
+        headers=csrf(acc),
+    )
+    assert r.status_code == 201, r.text
+    out = (await h.client.get("/api/v1/bookings/calendar")).json()
+    assert [p["name"] for p in out["staff"]] == [m["name"] for m in clinic.calendar()["staff"]]
+    assert any(c["reason"] == "Christmas" for c in out["closed_dates"])
+
+
+async def test_sign_up_keeps_the_browsers_time_zone(harness: Harness) -> None:
+    for sent, kept in (("Asia/Kolkata", "Asia/Kolkata"), ("Mars/Base", "UTC")):
+        r = await harness.client.post(
+            "/api/v1/auth/signup",
+            json={
+                "email": f"tz-{uuid.uuid4().hex[:8]}@example.com",
+                "password": "a-long-test-password-1",
+                "full_name": "Asha",
+                "organization_name": "Zone Clinic",
+                "timezone": sent,
+            },
+        )
+        assert r.status_code == 201, r.text
+        assert (await harness.client.get("/api/v1/bookings/calendar")).json()["timezone"] == kept

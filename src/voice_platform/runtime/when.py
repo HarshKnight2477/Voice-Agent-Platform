@@ -73,29 +73,37 @@ def parse_date(text: str, today: date) -> date | None:
         return today + timedelta(days=1)
     if "today" in words or "tonight" in words or "aaj" in words:
         return today
+    exact = _day_of_month(t, words, today)  # before weekdays: "Wednesday the 30th"
+    if exact is not None:
+        return exact
     for i, w in enumerate(words):
         if w in _WEEKDAYS:
             ahead = (_WEEKDAYS[w] - today.weekday()) % 7
             if i > 0 and words[i - 1] == "next" and ahead == 0:
                 ahead = 7
             return today + timedelta(days=ahead)
-    # "5th december", "december 5", "5 dec", "5/12" (day first, as in India)
-    day = month = None
+    m = re.search(r"\b(\d{1,2})[/.-](\d{1,2})\b", t)  # "5/12": day first, as in India
+    return _coming(int(m[1]), int(m[2]), today) if m else None
+
+
+def _day_of_month(t: str, words: list[str], today: date) -> date | None:
+    """ "5th December", "the 25th of December", "December 5", or just "the 28th"."""
     for i, w in enumerate(words):
         if w in _MONTHS:
-            month = _MONTHS[w]
-            near = [words[j] for j in (i - 1, i + 1, i - 2) if 0 <= j < len(words)]
-            for n in near:
-                digits = re.match(r"^(\d{1,2})", n)
-                if digits:
-                    day = int(digits[1])
-                    break
-    if month is None:
-        m = re.search(r"\b(\d{1,2})[/.-](\d{1,2})\b", t)
-        if m:
-            day, month = int(m[1]), int(m[2])
-    if day is None or month is None:
+            # "25", "th", "of", "december" / "december", "the", "25", "th"
+            for j in (i - 1, i + 1, i - 2, i - 3, i + 2):
+                if 0 <= j < len(words) and re.fullmatch(r"\d{1,2}", words[j]):
+                    return _coming(int(words[j]), _MONTHS[w], today)
+    m = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\b(?! (?:one|option|slot))", t)
+    if m is None:
         return None
+    for ahead in range(62):
+        if (today + timedelta(days=ahead)).day == int(m[1]):
+            return today + timedelta(days=ahead)
+    return None
+
+
+def _coming(day: int, month: int, today: date) -> date | None:
     try:
         candidate = date(today.year, month, day)
     except ValueError:
@@ -122,7 +130,7 @@ def parse_time(text: str, *, strict: bool = False) -> time | None:
     words = _words(t)
     meridiem = (
         "pm"
-        if "pm" in words or "evening" in words or "night" in words
+        if {"pm", "evening", "night", "tonight", "afternoon"} & set(words)
         else ("am" if "am" in words or "morning" in words else None)
     )
     hour = minute = None
@@ -144,6 +152,10 @@ def parse_time(text: str, *, strict: bool = False) -> time | None:
                 hour, minute = _NUM_WORDS[w], 0
                 if i > 0 and words[i - 1] == "past" and i > 1 and words[i - 2] == "half":
                     minute = 30
+                elif i > 1 and words[i - 2 : i] == ["quarter", "past"]:
+                    minute = 15
+                elif i > 1 and words[i - 2 : i] == ["quarter", "to"]:
+                    hour, minute = (hour - 1) or 12, 45
                 elif i + 1 < len(words) and words[i + 1] == "thirty":
                     minute = 30
                 elif i + 1 < len(words) and words[i + 1] == "fifteen":

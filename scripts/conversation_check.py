@@ -17,16 +17,13 @@ import sys
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
+from typing import Any
 
+from voice_platform.agent_tests.runner import SandboxCalendar
+from voice_platform.agents.config_schema import AgentConfig
 from voice_platform.agents.templates import TEMPLATES
-from voice_platform.integrations.ports import (
-    BookingConfirmation,
-    BookingRequest,
-    IntegrationError,
-    Slot,
-    SlotQuery,
-)
+from voice_platform.integrations.diary import Diary
 from voice_platform.providers.llm.factory import build_llm_provider
 from voice_platform.runtime.session import CallSession, SessionIdentity, TurnResult
 from voice_platform.shared.config import get_settings
@@ -39,46 +36,18 @@ from voice_platform.tools.registry import ToolRegistry
 TZ = "Asia/Kolkata"
 
 
-class MemoryCalendar:
-    """Half-hourly tables from 11:00 to 22:30; 20:00 is always taken."""
+class _Evening(Diary):
+    """8 pm is always taken."""
 
-    def __init__(self) -> None:
-        self.booked: list[BookingRequest] = []
+    def fits(self, booked: Any, kind: Any, start: datetime, party: int, person: Any = None) -> bool:
+        taken = start.hour == 20 and start.minute == 0
+        return not taken and super().fits(booked, kind, start, party, person)
 
-    async def find_slots(self, query: SlotQuery, limit: int = 4) -> list[Slot]:
-        from zoneinfo import ZoneInfo
 
-        tz = ZoneInfo(TZ)
-        start = datetime.combine(query.day, datetime.min.time(), tz) + timedelta(hours=11)
-        slots = [start + timedelta(minutes=30 * i) for i in range(24)]
-        free = [s for s in slots if s.hour != 20 or s.minute != 0]
-        if query.preferred_time is not None:
-            want = datetime.combine(query.day, query.preferred_time, tz)
-            free.sort(key=lambda s: abs((s - want).total_seconds()))
-        return [Slot(s, s + timedelta(minutes=90)) for s in free[:limit]]
-
-    async def book(self, request: BookingRequest) -> BookingConfirmation:
-        if request.starts_at.hour == 20 and request.starts_at.minute == 0:
-            raise IntegrationError("conflict", "That time is taken.")
-        self.booked.append(request)
-        return BookingConfirmation(
-            reference=f"R{len(self.booked):04d}",
-            starts_at=request.starts_at,
-            ends_at=request.starts_at + timedelta(minutes=90),
-            party_size=request.party_size,
-            customer_name=request.customer_name,
-        )
-
-    async def cancel(self, reference: str, customer_name: str) -> BookingConfirmation:
-        raise IntegrationError("not_found", "No such booking.")
-
-    async def lookup(self, reference: str) -> BookingConfirmation:
-        raise IntegrationError("not_found", "No such booking.")
-
-    async def reschedule(
-        self, reference: str, customer_name: str, new_start: datetime
-    ) -> BookingConfirmation:
-        raise IntegrationError("not_found", "No such booking.")
+class MemoryCalendar(SandboxCalendar):
+    def __init__(self, config: AgentConfig) -> None:
+        super().__init__(config)
+        self.diary = _Evening(self.diary.config, self.diary.settings)
 
 
 class MessageSink:
@@ -92,8 +61,8 @@ class MessageSink:
 
 @dataclass
 class Call:
+    calendar: MemoryCalendar
     lines: list[tuple[str, str]] = field(default_factory=list)
-    calendar: MemoryCalendar = field(default_factory=MemoryCalendar)
     messages: MessageSink = field(default_factory=MessageSink)
 
     @property
@@ -175,10 +144,10 @@ SCENARIOS: dict[str, tuple[list[str], list[Check]]] = {
             "yes",
         ],
         [
-            ("booked for 4", lambda c: [b.party_size for b in c.calendar.booked] == [4]),
+            ("booked for 4", lambda c: [b.party_size for b in c.calendar.booked.values()] == [4]),
             (
                 "8:30 read as evening",
-                lambda c: [b.starts_at.hour for b in c.calendar.booked] == [20],
+                lambda c: [b.starts_at.hour for b in c.calendar.booked.values()] == [20],
             ),
         ],
     ),
@@ -209,7 +178,7 @@ async def run(name: str, said: list[str], checks: list[Check]) -> bool:
     }
     config = type(config).model_validate(data)
     registry = ToolRegistry(PLATFORM_TOOLS)
-    call = Call()
+    call = Call(MemoryCalendar(config))
     session = CallSession(
         SessionIdentity(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), "Sunrise Cafe", name),
         config,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, status
@@ -11,15 +11,18 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from voice_platform.agents.config_schema import DayHours
 from voice_platform.api.dependencies import AppSettings, AuthContext, Meta, SessionMaker, require
 from voice_platform.api.errors import AppError
 from voice_platform.audit.models import AuditLog
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.integrations import google_calendar, service
 from voice_platform.integrations.catalog import PROVIDERS
+from voice_platform.integrations.diary import CalendarSettings, ClosedDate
 from voice_platform.integrations.models import Booking, Integration, OutboundMessage
 from voice_platform.integrations.ports import IntegrationError
 from voice_platform.shared.crypto import SecretBox
+from voice_platform.tenancy.models import Organization
 from voice_platform.tenancy.permissions import Permission
 
 router = APIRouter(prefix="/api/v1", tags=["integrations"])
@@ -372,9 +375,47 @@ class BookingOut(BaseModel):
     customer_name: str
     customer_phone: str | None
     service: str
+    staff: str
     source: str
     call_id: str | None
     created_at: datetime
+
+
+class PersonOut(BaseModel):
+    name: str
+    role: str
+    hours: dict[str, list[DayHours]]  # empty: the business's opening hours
+
+
+class BookingCalendarOut(BaseModel):
+    """What the calendar view needs besides the bookings."""
+
+    timezone: str
+    staff: list[PersonOut]
+    closed_dates: list[ClosedDate]
+    away: dict[str, list[date]]
+
+
+@router.get("/bookings/calendar")
+async def booking_calendar(
+    sm: SessionMaker, ctx: AuthContext = require(Permission.CALLS_READ)
+) -> BookingCalendarOut:
+    async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
+        org = await s.get(Organization, ctx.organization_id)
+        row = await s.scalar(
+            select(Integration).where(
+                Integration.provider == "native_calendar",
+                Integration.deleted_at.is_(None),
+                Integration.status == "active",
+            )
+        )
+    settings = CalendarSettings.from_dict(row.settings if row else None)
+    return BookingCalendarOut(
+        timezone=org.timezone if org else "UTC",
+        staff=[PersonOut(name=m.name, role=m.role, hours=dict(m.hours)) for m in settings.staff],
+        closed_dates=list(settings.closed_dates),
+        away={m.name: m.away for m in settings.staff if m.away},
+    )
 
 
 @router.get("/bookings")
@@ -406,6 +447,7 @@ async def list_bookings(
             customer_name=b.customer_name,
             customer_phone=b.customer_phone,
             service=b.service,
+            staff=b.staff,
             source=b.source,
             call_id=b.call_id,
             created_at=b.created_at,

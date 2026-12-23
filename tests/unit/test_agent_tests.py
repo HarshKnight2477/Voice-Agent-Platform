@@ -20,6 +20,7 @@ from voice_platform.agent_tests.scenarios import (
 )
 from voice_platform.agents.config_schema import AgentConfig
 from voice_platform.agents.templates import TEMPLATES
+from voice_platform.integrations.diary import CalendarSettings
 from voice_platform.integrations.ports import BookingRequest, IntegrationError, SlotQuery
 from voice_platform.providers.llm.scripted import ScriptedLLMProvider
 from voice_platform.runtime.llm import LLMResponse, StopReason, Usage
@@ -113,7 +114,7 @@ def test_starters_follow_the_agents_own_flows_and_hours() -> None:
 
 
 async def test_sandbox_diary_offers_opening_hours_and_refuses_double_booking() -> None:
-    cal = SandboxCalendar(restaurant())
+    cal = SandboxCalendar(restaurant(), CalendarSettings(seats_per_slot=2), clock=lambda: THURSDAY)
     friday = date(2026, 12, 4)
     slots = await cal.find_slots(SlotQuery("reservation", friday, time(19, 10)), limit=2)
     assert [s.starts_at.time() for s in slots] == [time(19, 0), time(19, 30)]
@@ -157,6 +158,6 @@ async def test_a_starter_booking_runs_through_the_real_call_logic() -> None:
     assert result.passed, (failed, result.transcript.lines)
     assert ("create_reservation", "ok") in result.transcript.tools
     assert result.transcript.outcome == "task_completed"
-    assert result.input_tokens > 0
+    assert result.input_tokens == 0  # every step was plain: code asked, nobody waited
     data = result.as_json(None)
     assert data["lines"][0]["role"] == "agent" and data["lines"][1]["role"] == "caller"

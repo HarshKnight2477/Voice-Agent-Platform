@@ -159,6 +159,9 @@ class Safety(_Strict):
     # Spoken near the start of every call where the law or the business requires it.
     ai_disclosure: str = Field(default="Just so you know, I'm an AI assistant.", max_length=300)
     recording_notice: str = Field(default="", max_length=300)
+    # For clinics: callers who describe an emergency are told to ring this number at once.
+    # Empty: off.
+    emergency_number: str = Field(default="", pattern=r"^[0-9]{0,6}$")
     forbidden_topics: list[Annotated[str, Field(max_length=100)]] = Field(
         default_factory=list, max_length=20
     )
@@ -212,7 +215,7 @@ class WorkflowStep(_Strict):
 
     slot: str = Field(max_length=40)
     question: str = Field(min_length=1, max_length=200)
-    kind: Literal["text", "name", "phone", "date", "time", "number"] = "text"
+    kind: Literal["text", "name", "phone", "date", "time", "number", "staff"] = "text"
 
     @field_validator("slot")
     @classmethod
@@ -241,7 +244,7 @@ class Workflow(_Strict):
     name: str = Field(min_length=1, max_length=80)
     # The caller's goal (as recorded by the agent) that starts this flow, e.g. "reservation".
     triggers: list[Annotated[str, Field(min_length=2, max_length=60)]] = Field(
-        min_length=1, max_length=10
+        min_length=1, max_length=40
     )
     steps: list[WorkflowStep] = Field(min_length=1, max_length=12)
     action: WorkflowAction | None = None

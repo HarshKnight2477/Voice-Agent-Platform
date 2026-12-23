@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from voice_platform.integrations.custom_api import CustomApiSecrets, CustomApiSettings
+from voice_platform.integrations.diary import ClosedDate, StaffMember
 from voice_platform.integrations.google_calendar import GoogleSecrets, GoogleSettings
 from voice_platform.integrations.mcp_tools import McpServerSecrets, McpServerSettings
 
@@ -40,6 +41,17 @@ class NativeCalendarSettings(_Strict):
     max_party_size: int = Field(default=10, ge=1, le=500)
     min_notice_minutes: int = Field(default=60, ge=0, le=10080)
     days_ahead: int = Field(default=60, ge=1, le=365)
+    # The people appointments are booked with, and dates everyone is away (holidays).
+    staff: list[StaffMember] = Field(default_factory=list, max_length=50)
+    closed_dates: list[ClosedDate] = Field(default_factory=list, max_length=100)
+
+    @field_validator("staff")
+    @classmethod
+    def _names(cls, v: list[StaffMember]) -> list[StaffMember]:
+        names = [m.name.lower() for m in v]
+        if len(set(names)) != len(names):
+            raise ValueError("each person needs a different name")
+        return v
 
 
 class LocalOutboxSettings(_Strict):

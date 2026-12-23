@@ -1,6 +1,7 @@
 "use client";
 
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { ClosedDatesEditor, StaffEditor } from "@/features/integrations/staff-editor";
 
 /**
  * Fields generated from a provider's settings or secrets schema (as the API publishes it),
@@ -31,6 +32,8 @@ const LABELS: Record<string, [string, string?]> = {
   max_party_size: ["Largest party the agent can book"],
   min_notice_minutes: ["Minimum notice", "Minutes before a booking starts. Later requests are refused."],
   days_ahead: ["Book up to", "Days ahead."],
+  staff: ["People callers can book with", "Doctors, dentists, stylists. Leave empty if it doesn't matter who."],
+  closed_dates: ["Closed on", "Holidays and other days off for everyone."],
   from_number: ["Send from number", "Your Twilio number, e.g. +14155550123"],
   account_sid: ["Account SID"],
   auth_token: ["Auth token"],
@@ -131,6 +134,12 @@ export function SchemaFields({
                 <input type="checkbox" checked={Boolean(values[key])} onChange={(e) => set(key, e.target.checked)} />
                 {name}
               </label>
+            );
+          }
+          if (key === "staff" || key === "closed_dates") {
+            const Editor = key === "staff" ? StaffEditor : ClosedDatesEditor;
+            return (
+              <Editor key={key} title={name} hint={hint} json={String(values[key] ?? "")} onChange={(v) => set(key, v)} />
             );
           }
           return (

@@ -25,7 +25,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from voice_platform.agents.config_schema import AgentConfig, EscalationTrigger
+from voice_platform.integrations.diary import with_names_right
 from voice_platform.runtime.confirmation import is_affirmative
+from voice_platform.runtime.emergency import emergency_reply, is_emergency
 from voice_platform.runtime.knowledge import LOOKUP_TIMEOUT_S, Snippet, worth_looking_up
 from voice_platform.runtime.llm import (
     LLMError,
@@ -148,6 +150,15 @@ def _add_usage(a: Usage, b: Usage) -> Usage:
     )
 
 
+# "Am I talking to a real person?", "are you a robot?". Not "can I talk to a real person?".
+_ASKS_IF_HUMAN = re.compile(
+    r"\b(are you|is this|am i (talking|speaking) (to|with)|you're)( really| actually| just)? "
+    r"(an? |the )?(real |actual |live )?(person|human( being)?|robot|bot|machine|ai|a\.i\.|"
+    r"computer|recording|automated \w+)\b",
+    re.IGNORECASE,
+)
+
+
 def trim_history(messages: list[Message], limit: int = MAX_HISTORY_MESSAGES) -> list[Message]:
     """Keep the most recent messages without splitting a tool call from its results and
     without starting on an assistant turn. Older context lives on in the call state summary."""
@@ -185,6 +196,9 @@ class CallSession:
         self.state = ConversationState(required_slots=required_slots or [])
         self.history: list[Message] = []
         self._counters = CallToolCounters()
+        self._emergencies = 0
+        scheduling = self._services.get("scheduling")
+        self._diary = scheduling.diary if scheduling is not None else None
         self._workflows = WorkflowRunner(
             config.workflows,
             gateway,
@@ -201,6 +215,9 @@ class CallSession:
                 if config.business.hours
                 else None
             ),
+            staff=self._diary.settings.staff if self._diary is not None else (),
+            english=config.language.startswith("en"),
+            timezone=config.business.timezone,
         )
         self._reply_budget = reply_budget_seconds  # None: the provider's own limits only
         self._turns_without_model = 0
@@ -302,9 +319,27 @@ class CallSession:
         if not text:
             return TurnResult(say=SAY_DIDNT_CATCH, events=events)
 
+        if self._diary is not None and self._diary.settings.staff:
+            text = with_names_right(text, self._diary.settings.staff)
         self.state.turns += 1
         self.state.last_user_affirmed = is_affirmative(text)
         self.history.append(Message(role="user", text=text))
+        number = self.config.safety.emergency_number
+        if number and self._emergencies < 2 and is_emergency(text):
+            # Decided and worded in code: nobody in danger waits for a model to think.
+            self._emergencies += 1
+            say = emergency_reply(number)
+            self.history.append(Message(role="assistant", text=say))
+            metrics.total_ms = (time.perf_counter() - started) * 1000
+            events.append({"type": "emergency_advice"})
+            return TurnResult(say=say, metrics=metrics, events=events)
+        if _ASKS_IF_HUMAN.search(text):
+            # The truth, always: a model may play along ("yes, you're talking to a person").
+            say = self._what_i_am()
+            self.history.append(Message(role="assistant", text=say))
+            metrics.total_ms = (time.perf_counter() - started) * 1000
+            events.append({"type": "said_ai"})
+            return TurnResult(say=say, metrics=metrics, events=events)
         self._workflows.on_caller(self.state, text)
 
         self._knowledge = await self._look_up(text, events)
@@ -320,6 +355,15 @@ class CallSession:
         result = self._finish_turn(reply, metrics, events)
         metrics.total_ms = (time.perf_counter() - started) * 1000
         return result
+
+    def _what_i_am(self) -> str:
+        if not self.config.language.startswith("en"):
+            return self.config.safety.ai_disclosure.strip() or "AI assistant."
+        say = f"I'm an AI assistant for {self.config.business.name}, not a person."
+        question = self._workflows.question_due(self.state)
+        if question:
+            return f"{say} I can still help you with this. {question}"
+        return f"{say} I can help you with most things, or pass a message on. What do you need?"
 
     async def _look_up(self, text: str, events: list[dict[str, Any]]) -> list[Snippet] | None:
         lookup = self._services.get("knowledge")
@@ -350,6 +394,10 @@ class CallSession:
         promise: tuple[Message, ...] = ()
         for _ in range(self.config.limits.max_tool_iterations_per_turn + 1):
             await self._workflows.advance(self._tool_context(), events)
+            fixed = self._workflows.fixed_reply(self.state, events)
+            if fixed is not None and self.history[-1].role == "user":
+                self.history.append(Message(role="assistant", text=fixed))
+                return fixed
             request = LLMRequest(
                 system=build_system_prompt(
                     self.config,
@@ -357,6 +405,7 @@ class CallSession:
                     self.state,
                     self._clock(),
                     self._knowledge,
+                    self._diary.facts() if self._diary is not None else "",
                 ),
                 messages=(*trim_history(self.history), *promise),
                 tier=tier,
@@ -521,6 +570,14 @@ class CallSession:
                 or self._workflows.readback_due(self.state)
                 or self._workflows.done_due(self.state, events)
             )
+            pending = self.state.pending_confirmation
+            if (
+                readback is None
+                and pending is not None
+                and pending.requested_turn == self.state.turns
+                and re.search(r"\bread (this|it|them) back\b", say, re.IGNORECASE)
+            ):  # a small model recited the tool's instruction instead of following it
+                readback = f"Just to confirm: {pending.readback}. Is that right?"
             if readback is not None:
                 say = to_speech(readback)
                 if self.history and self.history[-1].role == "assistant":

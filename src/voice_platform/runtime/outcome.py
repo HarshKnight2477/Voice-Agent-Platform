@@ -26,10 +26,24 @@ OUTCOMES: tuple[CallOutcome, ...] = (
 )
 
 
+# A booking made or changed counts, even if the caller then began something else.
+_TASKS = frozenset(
+    {
+        "book_appointment",
+        "reschedule_appointment",
+        "cancel_appointment",
+        "create_reservation",
+        "cancel_reservation",
+    }
+)
+
+
 def call_outcome(state: ConversationState, *, transferred: bool = False) -> CallOutcome:
     if transferred or state.escalation in (EscalationStatus.IN_PROGRESS, EscalationStatus.DONE):
         return "transferred"
-    if state.workflow_status == "done":
+    if state.workflow_status == "done" or any(
+        a.tool in _TASKS and a.status == "ok" for a in state.actions
+    ):
         return "task_completed"
     if any(a.tool == "take_message" and a.status == "ok" for a in state.actions):
         return "message_taken"

@@ -84,6 +84,8 @@ class Booking(TimestampMixin, Base):
     customer_name: Mapped[str] = mapped_column(String(100), nullable=False)
     customer_phone: Mapped[str | None] = mapped_column(String(25))
     service: Mapped[str] = mapped_column(String(100), nullable=False, server_default="")
+    # Who it's with (a doctor, a stylist), if the business books with named people.
+    staff: Mapped[str] = mapped_column(String(80), nullable=False, server_default="")
     notes: Mapped[str] = mapped_column(String(500), nullable=False, server_default="")
     source: Mapped[str] = mapped_column(String(16), nullable=False, server_default="call")
     call_id: Mapped[str | None] = mapped_column(String(64))

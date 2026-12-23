@@ -93,7 +93,8 @@ class OllamaLLMProvider:
             # Thinking only when the agent asks for more effort; it adds seconds on a voice call.
             "think": request.effort != "low",
             "keep_alive": self._settings.ollama_keep_alive,
-            "options": {"num_predict": request.max_output_tokens},
+            # Low temperature: a receptionist should give the same right answer every time.
+            "options": {"num_predict": request.max_output_tokens, "temperature": 0.3},
         }
         if request.tools:
             body["tools"] = [

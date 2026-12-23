@@ -15,10 +15,11 @@ marked cacheable. Block 4 changes every turn and comes last.
 from __future__ import annotations
 
 import html
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from voice_platform.agents.config_schema import AgentConfig, DayHours, Weekday
+from voice_platform.integrations.diary import days_in_words
 from voice_platform.runtime.knowledge import Snippet
 from voice_platform.runtime.llm import SystemBlock
 from voice_platform.runtime.state import ConversationState
@@ -43,8 +44,9 @@ information and offer to connect the caller with someone who can help.
 Speaking style (this is a phone call, not a chat)
 - Sound like a friendly, relaxed person at the front desk, not a form. Use contractions ("I'll", \
 "you're", "that's") and everyday words.
-- Keep replies to one or two short sentences. No lists, no markdown, no emojis, no URLs read \
-aloud.
+- Keep replies to one or two short sentences, never more than 30 words. Give the main facts \
+and stop. When you can't help, say so in a few words. No lists, no markdown, no emojis, no \
+URLs read aloud.
 - When the caller gives you something, acknowledge it briefly and vary how ("Great", "Lovely", \
 "Perfect, thanks", "Got it") before the next question. Never repeat the same sentence twice in a \
 call.
@@ -59,9 +61,10 @@ back in a natural sentence and get a clear yes first.
 and never say you'll connect someone unless you are transferring the call with the \
 transfer tool. If you need a tool, use it in this same turn and give the answer; \
 otherwise just ask the next question.
-- If you didn't catch something, say which part ("Sorry, I didn't catch the name") \
-instead of a generic "please repeat". If what you heard makes no sense, treat it as line noise \
-and gently ask again. After repeated trouble, offer a person.
+- Free times come only from the availability tool. When a caller asks when they can come, look \
+it up; never answer from the opening hours, and never say nothing is free without looking.
+- Answer every clear question. Only if what you heard makes no sense, treat it as line noise and \
+gently ask again, naming the part you missed. After repeated trouble, offer a person.
 - If a system or tool fails, never mention errors or codes. Say you're having trouble with \
 that right now and offer to transfer or take a message.
 - Use the update_state tool to record what the caller tells you (goal, details, name) as \
@@ -98,7 +101,12 @@ def render_hours(config: AgentConfig) -> str:
     lines = [
         f"{_DAY_NAMES[d]}: {_fmt_ranges(hours[d]) if hours.get(d) else 'closed'}" for d in _DAY_KEYS
     ]
-    return "Opening hours (" + config.business.timezone + "):\n" + "\n".join(lines)
+    closed = [_DAY_NAMES[d] for d in _DAY_KEYS if not hours.get(d)]
+    summary = f"Open: {days_in_words(hours)}." + (
+        f" Closed: {', '.join(closed)}." if closed else ""
+    )  # in words too: small models misread the list below ("open on weekdays")
+    zone = config.business.timezone
+    return f"Opening hours ({zone}):\n" + "\n".join(lines) + f"\n{summary}"
 
 
 def is_open(config: AgentConfig, now: datetime) -> bool | None:
@@ -146,7 +154,7 @@ def agent_policy_block(config: AgentConfig, agent_name: str) -> str:
     return "\n".join(parts)
 
 
-def business_facts_block(config: AgentConfig) -> str:
+def business_facts_block(config: AgentConfig, people: str = "") -> str:
     b = config.business
     parts = [f"Business name: {b.name}", render_hours(config)]
     missing = [] if b.hours else ["opening hours"]
@@ -156,6 +164,8 @@ def business_facts_block(config: AgentConfig) -> str:
         missing.append("address")
     if b.website:
         parts.append(f"Website: {b.website} (don't read it aloud unless asked)")
+    if people:
+        parts.append(people)
     if missing:  # said outright, so a small model doesn't fill the gap with a guess
         parts.append(
             f"Not known: {', '.join(missing)}. If the caller asks, say plainly that you don't "
@@ -171,7 +181,9 @@ def call_state_block(config: AgentConfig, state: ConversationState, now: datetim
     status = {True: "open", False: "closed", None: "unknown"}[open_now]
     return (
         f"Current local time: {local.strftime('%A %Y-%m-%d %H:%M')} ({config.business.timezone}). "
-        f"The business is {status} right now.\n"
+        f"Tomorrow is {local + timedelta(days=1):%A %Y-%m-%d}. The business is {status} right "
+        "now (this only matters to someone who wants to come in now or speak to a person; "
+        "bookings for other times can always be made).\n"
         f"Call state:\n{state.summary_for_prompt()}"
     )
 
@@ -203,12 +215,13 @@ def build_system_prompt(
     state: ConversationState,
     now: datetime,
     knowledge: list[Snippet] | None = None,
+    people: str = "",
 ) -> tuple[SystemBlock, ...]:
     blocks = [
         SystemBlock(PLATFORM_POLICY, cacheable=False),
         SystemBlock(agent_policy_block(config, agent_name), cacheable=False),
         # One cache breakpoint after all stable layers covers them together.
-        SystemBlock(business_facts_block(config), cacheable=True),
+        SystemBlock(business_facts_block(config, people), cacheable=True),
         SystemBlock(call_state_block(config, state, now), cacheable=False),
     ]
     kb = knowledge_block(knowledge)

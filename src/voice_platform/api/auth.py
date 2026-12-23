@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 from typing import Literal
+from zoneinfo import available_timezones
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
 from pydantic import BaseModel, Field
@@ -43,6 +44,8 @@ class SignupRequest(BaseModel):
     password: str = Field(max_length=MAX_LENGTH)
     full_name: str = Field(min_length=1, max_length=200)
     organization_name: str | None = Field(default=None, min_length=2, max_length=200)
+    # The browser's time zone, so opening hours and dates on calls are right from the start.
+    timezone: str = Field(default="UTC", max_length=64)
     # From an invitation email: join that business instead of starting one.
     invitation_token: str | None = Field(default=None, min_length=40, max_length=200)
 
@@ -188,6 +191,7 @@ async def signup(
                 password=body.password,
                 full_name=body.full_name,
                 organization_name=body.organization_name,
+                timezone=body.timezone if body.timezone in available_timezones() else "UTC",
                 meta=meta,
                 session_ttl=_ttl(settings),
             )

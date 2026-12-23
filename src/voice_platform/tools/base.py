@@ -55,6 +55,9 @@ class ToolFailure(Exception):
 
 
 Handler = Callable[[ToolContext, Any], Awaitable[BaseModel]]
+# Looks up what the caller means before it is read back (which booking, which doctor).
+# Returns the exact arguments that will run after a yes, and how to say them.
+Prepare = Callable[[ToolContext, Any], Awaitable[tuple[BaseModel, str]]]
 RuleCheck = Callable[[ToolContext, Any], str | None]  # returns a denial hint, or None
 
 
@@ -76,6 +79,7 @@ class ToolDefinition:
     owner_organization_id: uuid.UUID | None = None
     rule_check: RuleCheck | None = None
     readback: Callable[[Any], str] | None = None  # how to read the action back for confirmation
+    prepare: Prepare | None = None  # instead of readback, when it needs a lookup first
     internal: bool = False  # bookkeeping tools (e.g. update_state): no audit-log noise
     schema_override: dict[str, Any] | None = None  # hand-written schema with descriptions
 

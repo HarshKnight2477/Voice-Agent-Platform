@@ -40,6 +40,8 @@ class PendingConfirmation(BaseModel):
     arguments: dict[str, Any]
     readback: str
     requested_turn: int = 0
+    # What runs after the yes, when the tool looked something up first (Prepare).
+    resolved: dict[str, Any] | None = None
 
 
 class ConversationState(BaseModel):

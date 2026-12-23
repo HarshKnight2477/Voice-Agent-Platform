@@ -60,6 +60,16 @@ export function BusinessSection({ config, update }: SectionProps) {
   const setDay = (day: Day, ranges: { open: string; close: string }[]) =>
     setBusiness({ hours: { ...hours, [day]: ranges } as AgentConfig["business"]["hours"] });
 
+  const openDays = DAYS.filter(([d]) => hours[d]?.length).length;
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = b.timezone ?? "UTC";
+  const applyTo = (days: readonly Day[]) => {
+    const first = DAYS.map(([d]) => hours[d]).find((r) => r && r.length) ?? [{ open: "09:00", close: "18:00" }];
+    setBusiness({
+      hours: Object.fromEntries(days.map((d) => [d, first])) as AgentConfig["business"]["hours"],
+    });
+  };
+
   return (
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -69,7 +79,7 @@ export function BusinessSection({ config, update }: SectionProps) {
         <Field label="Time zone" hint="Used for opening hours and dates on calls.">
           {(p) => (
             <Select {...p} value={b.timezone ?? "UTC"} onChange={(e) => setBusiness({ timezone: e.target.value })}>
-              {[...new Set([b.timezone ?? "UTC", ...COMMON_TIMEZONES])].map((tz) => (
+              {[...new Set([zone, here, ...COMMON_TIMEZONES])].map((tz) => (
                 <option key={tz}>{tz}</option>
               ))}
             </Select>
@@ -82,24 +92,38 @@ export function BusinessSection({ config, update }: SectionProps) {
           {(p) => <Input {...p} value={b.website ?? ""} onChange={(e) => setBusiness({ website: e.target.value })} />}
         </Field>
       </div>
+      {zone === "UTC" && here !== "UTC" && (
+        <Alert tone="warning">
+          The time zone is UTC, so the agent&apos;s clock may be hours off yours.{" "}
+          <button type="button" className="font-medium underline" onClick={() => setBusiness({ timezone: here })}>
+            Use {here}
+          </button>
+        </Alert>
+      )}
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Opening hours</legend>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted">The agent answers &ldquo;are you open?&rdquo; from these, never by guessing.</p>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              const first = DAYS.map(([d]) => hours[d]).find((r) => r && r.length) ?? [{ open: "09:00", close: "18:00" }];
-              setBusiness({
-                hours: Object.fromEntries(DAYS.map(([d]) => [d, first])) as AgentConfig["business"]["hours"],
-              });
-            }}
-          >
-            Same hours every day
-          </Button>
+          <span className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => applyTo(["mon", "tue", "wed", "thu", "fri"])}
+            >
+              Monday to Friday
+            </Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => applyTo(DAYS.map(([d]) => d))}>
+              Same hours every day
+            </Button>
+          </span>
         </div>
+        {openDays > 0 && openDays < 3 && (
+          <Alert tone="warning">
+            Only open {openDays === 1 ? "one day" : "two days"} a week? The agent will turn down bookings on every
+            other day.
+          </Alert>
+        )}
         <div className="divide-y divide-border rounded-lg border border-border">
           {DAYS.map(([day, label]) => {
             const ranges = hours[day] ?? [];
@@ -433,7 +457,7 @@ const TOOL_LABELS: Record<string, string> = {
   book_appointment: "Book appointments",
   reschedule_appointment: "Move appointments",
   cancel_appointment: "Cancel appointments",
-  find_provider: "Find the right doctor",
+  find_provider: "Say who callers can book with",
   verify_customer: "Verify the caller's identity",
   get_policy: "Look up a policy",
   get_claim: "Look up a claim",
@@ -462,7 +486,7 @@ export function CapabilitiesSection({ config, update }: SectionProps) {
   const unknown = [...granted.keys()].filter((n) => catalog.data && !known.has(n));
   const groups: [string, ToolInfo[]][] = [
     ["Answer and hand over", (catalog.data ?? []).filter((t) => ["get_hours", "take_message", "transfer_to_human"].includes(t.name))],
-    ["Bookings and appointments", (catalog.data ?? []).filter((t) => t.source === "platform" && /reservation|appointment|availability/.test(t.name))],
+    ["Bookings and appointments", (catalog.data ?? []).filter((t) => t.source === "platform" && /reservation|appointment|availability|find_provider/.test(t.name))],
     ["Messages", (catalog.data ?? []).filter((t) => t.name === "send_confirmation")],
     ["Your connected systems", (catalog.data ?? []).filter((t) => t.source !== "platform")],
   ];
@@ -606,6 +630,22 @@ export function HandoffSection({ config, update, advanced }: SectionProps) {
       </fieldset>
       <Field label="Message after hours" hint="Optional. Said when callers ask for a person while you're closed.">
         {(p) => <Input {...p} value={e.after_hours_message ?? ""} onChange={(ev) => set({ after_hours_message: ev.target.value })} />}
+      </Field>
+      <Field
+        label="Emergency number"
+        hint="For clinics, e.g. 112. Callers who describe an emergency are told to ring it at once. Empty: off."
+      >
+        {(p) => (
+          <Input
+            {...p}
+            inputMode="numeric"
+            maxLength={6}
+            value={config.safety?.emergency_number ?? ""}
+            onChange={(ev) =>
+              update((c) => ({ ...c, safety: { ...c.safety, emergency_number: ev.target.value.replace(/[^0-9]/g, "") } }))
+            }
+          />
+        )}
       </Field>
       <Field label="Recording notice" hint="If set, calls are recorded and callers hear this first, e.g. “This call is recorded.”">
         {(p) => (

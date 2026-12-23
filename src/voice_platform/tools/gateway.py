@@ -240,11 +240,33 @@ class ToolGateway:
                 return await refuse(Outcome.RULE_DENIED, "rule_denied", denial)
         if tool.requires_confirmation and not self._confirmed(ctx, tool, call):
             readback = tool.readback(args) if tool.readback else f"{tool.name} with these details"
+            resolved = None
+            if tool.prepare is not None:
+                try:
+                    exact, readback = await asyncio.wait_for(
+                        tool.prepare(ctx, args), tool.timeout_ms / 1000
+                    )
+                except ToolFailure as exc:
+                    return await finish(
+                        Outcome.FAILED,
+                        _payload(False, error=exc.code, hint=exc.hint),
+                        is_error=True,
+                        code=exc.code,
+                    )
+                except Exception as exc:  # a bug, an outage or a timeout in the lookup
+                    log.exception("tool.prepare_failed", tool=tool.name, error=type(exc).__name__)
+                    return await refuse(
+                        Outcome.ERROR,
+                        "unavailable",
+                        "That system is having trouble right now. Offer a person or a callback.",
+                    )
+                resolved = exact.model_dump()
             ctx.state.pending_confirmation = PendingConfirmation(
                 tool=tool.name,
                 arguments=call.arguments,
                 readback=readback,
                 requested_turn=ctx.state.turns,
+                resolved=resolved,
             )
             return await refuse(
                 Outcome.CONFIRMATION_REQUIRED,
@@ -253,6 +275,10 @@ class ToolGateway:
                 "After they clearly say yes, call the tool again with the "
                 "same details.",
             )
+
+        pending = ctx.state.pending_confirmation
+        if tool.requires_confirmation and pending is not None and pending.resolved is not None:
+            args = tool.input_model.model_validate(pending.resolved)  # exactly what was read back
 
         # 6. rate limit
         used = counters.per_tool.get(tool.name, 0)

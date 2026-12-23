@@ -17,12 +17,15 @@ const KINDS: [Step["kind"], string][] = [
   ["date", "A date"],
   ["time", "A time"],
   ["number", "A number"],
+  ["staff", "Who it's with (from your booking settings)"],
 ];
 
 const ACTION_LABELS: Record<string, string> = {
   take_message: "Save a message for a callback",
   create_reservation: "Make the reservation",
   book_appointment: "Book the appointment",
+  reschedule_appointment: "Move the appointment",
+  cancel_appointment: "Cancel the appointment",
 };
 
 function slotFrom(question: string, taken: string[]): string {

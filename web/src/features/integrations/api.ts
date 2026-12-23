@@ -49,6 +49,15 @@ export function useBookings(fromIso: string, days: number) {
   });
 }
 
+/** Who can be booked, holidays and the business's time zone, for the calendar view. */
+export function useBookingCalendar() {
+  const org = useOrgKey();
+  return useQuery({
+    queryKey: [org, "bookings", "calendar"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/bookings/calendar")),
+  });
+}
+
 export function useSentMessages() {
   const org = useOrgKey();
   return useQuery({

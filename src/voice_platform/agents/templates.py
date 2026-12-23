@@ -57,6 +57,87 @@ def _callback_workflow() -> dict[str, Any]:
     }
 
 
+# How callers ask for a visit. "Available" alone isn't here: "is parking available?".
+_VISIT_WORDS = [
+    "appointment", "booking", "book", "check-up", "check up", "checkup", "consultation",
+    "see a doctor", "see the doctor", "see doctor", "visit the doctor", "doctor available",
+    "doctor is available", "doctor is free", "slot",
+]  # fmt: skip
+_DENTAL_WORDS = [
+    "cleaning", "see a dentist", "see the dentist", "dentist available", "dentist is available",
+    "toothache", "tooth ache", "tooth hurts", "teeth hurt", "my tooth", "my teeth", "gums",
+    "filling", "braces", "root canal",
+]  # fmt: skip
+
+
+def _visit_workflows(extra_triggers: list[str]) -> list[dict[str, Any]]:
+    """Book, move and cancel a visit. Who it's with is only asked where the calendar lists
+    people; moving and cancelling need the name and phone number the visit was booked with."""
+    name = {"slot": "customer_name", "question": "What's the patient's full name?", "kind": "name"}
+    phone = {
+        "slot": "customer_phone",
+        "question": "And what's the best phone number for you?",
+        "kind": "phone",
+    }
+    whose = {**name, "question": "What name is the appointment under?"}
+    booked = {**phone, "question": "And what phone number was it booked with?"}
+    day = {"slot": "date", "question": "What day would you like?", "kind": "date"}
+    at = {"slot": "time", "question": "What time suits you?", "kind": "time"}
+    who = {"customer_name": "{customer_name}", "customer_phone": "{customer_phone}"}
+    when = {"date": "{date}", "time": "{time}"}
+    return [
+        {
+            "key": "cancel_visit",
+            "name": "Cancel an appointment",
+            "triggers": ["cancel", "can't make it", "won't be able to come", "can't come"],
+            "steps": [whose, booked],
+            "action": {"tool": "cancel_appointment", "arguments": who},
+            "done_message": "Your appointment is cancelled.",
+        },
+        {
+            "key": "move_visit",
+            "name": "Move an appointment",
+            "triggers": [
+                "reschedule",
+                "move my",
+                "move the",
+                "move an",
+                "change my appointment",
+                "change the appointment",
+                "change my booking",
+                "postpone",
+                "different time",
+                "different day",
+            ],
+            "steps": [whose, booked, day, at],
+            "action": {"tool": "reschedule_appointment", "arguments": {**who, **when}},
+            "done_message": "Your appointment has been moved.",
+        },
+        {
+            "key": "appointment",
+            "name": "Book an appointment",
+            "triggers": [*_VISIT_WORDS, *extra_triggers],
+            "steps": [
+                {
+                    "slot": "doctor",
+                    "question": "What's the visit for, or which doctor would you like to see?",
+                    "kind": "staff",
+                },
+                day,
+                at,
+                name,
+                phone,
+            ],
+            "action": {
+                "tool": "book_appointment",
+                "arguments": {"staff": "{doctor}", **when, **who},
+            },
+            "done_message": "You're all booked in.",
+        },
+        _callback_workflow(),
+    ]
+
+
 def _booking_workflow(
     key: str, name: str, triggers: list[str], tool: str, size_question: str | None
 ) -> dict[str, Any]:
@@ -169,6 +250,7 @@ TEMPLATES: dict[str, Template] = {
                     "Confirm the patient's name, phone number and the appointment time before "
                     "booking.",
                 ],
+                "safety": {"emergency_number": "112"},
                 "escalation": {"triggers": _SENSITIVE},
                 "tools": [
                     {"name": "get_hours"},
@@ -178,16 +260,7 @@ TEMPLATES: dict[str, Template] = {
                     {"name": "cancel_appointment", "scopes": ["appointments:cancel"]},
                     *_MESSAGE_AND_TRANSFER,
                 ],
-                "workflows": [
-                    _booking_workflow(
-                        "appointment",
-                        "Book an appointment",
-                        ["appointment", "booking", "check-up", "cleaning"],
-                        "book_appointment",
-                        None,
-                    ),
-                    _callback_workflow(),
-                ],
+                "workflows": _visit_workflows(_DENTAL_WORDS),
             },
             suggested_knowledge=(
                 "Treatments and prices",
@@ -208,13 +281,19 @@ TEMPLATES: dict[str, Template] = {
                 "greeting": "Hi, thanks for calling the clinic. How can I help you today?",
                 "personality": {"tone": "calm", "verbosity": "brief"},
                 "business_rules": [
-                    "Never give medical advice, a diagnosis or medication guidance.",
+                    "Never give medical advice, a diagnosis or medication guidance. Say a doctor "
+                    "needs to see them, and offer an appointment.",
                     "If the caller describes an emergency (chest pain, trouble breathing, "
-                    "heavy bleeding, unconsciousness), tell them to call 112 now.",
+                    "heavy bleeding, unconsciousness), tell them to call 112 now. "
+                    "Don't mention 112 otherwise.",
                     "Only discuss a patient's appointments after confirming their name and "
-                    "date of birth.",
+                    "the phone number they were booked with. Never say who else is a "
+                    "patient, or discuss somebody else's visit with a friend or colleague.",
                 ],
-                "safety": {"forbidden_topics": ["medical advice", "diagnosis", "prescriptions"]},
+                "safety": {
+                    "forbidden_topics": ["medical advice", "diagnosis", "prescriptions"],
+                    "emergency_number": "112",
+                },
                 "escalation": {"triggers": [*_SENSITIVE, "high_frustration"]},
                 "tools": [
                     {"name": "get_hours"},
@@ -225,6 +304,7 @@ TEMPLATES: dict[str, Template] = {
                     {"name": "cancel_appointment", "scopes": ["appointments:cancel"]},
                     *_MESSAGE_AND_TRANSFER,
                 ],
+                "workflows": _visit_workflows([]),
             },
             suggested_knowledge=(
                 "Doctors and specialities",
