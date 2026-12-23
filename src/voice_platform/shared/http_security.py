@@ -6,6 +6,7 @@ All are pure ASGI middleware (no BaseHTTPMiddleware), so streaming responses are
 from __future__ import annotations
 
 import hashlib
+import hmac
 import ipaddress
 import json
 
@@ -69,6 +70,50 @@ def client_network(address: str | None) -> str:
             return str(ipaddress.ip_network((ip, 64), strict=False))
         ip = ip.ipv4_mapped
     return str(ip)
+
+
+class WebsiteOnlyMiddleware:
+    """For an API that the internet reaches through a tunnel, with the website hosted elsewhere:
+    answers only the website, which proves itself with a shared secret. The website also says
+    who the visitor is, so that limits per address count visitors and not the website."""
+
+    SECRET_HEADER = b"x-web-proxy-secret"
+    ADDRESS_HEADER = b"x-web-client-ip"
+
+    def __init__(self, app: ASGIApp, *, secret: str) -> None:
+        self.app = app
+        self.secret = secret.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan":
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope.get("headers", []))
+        if scope["type"] != "http" or not hmac.compare_digest(
+            headers.get(self.SECRET_HEADER, b""), self.secret
+        ):
+            if scope["type"] == "http":
+                await _refuse(
+                    scope, send, 404, "not_found", "Not found.", (b"connection", b"close")
+                )
+            else:
+                await send({"type": "websocket.close", "code": 1008})
+            return
+        address = headers.get(self.ADDRESS_HEADER, b"").decode("latin-1").strip()
+        try:
+            ipaddress.ip_address(address)
+        except ValueError:
+            address = "unknown"
+        hidden = (self.SECRET_HEADER, self.ADDRESS_HEADER)
+        await self.app(
+            {
+                **scope,
+                "client": (address, 0),
+                "headers": [h for h in scope["headers"] if h[0] not in hidden],
+            },
+            receive,
+            send,
+        )
 
 
 class RateLimitMiddleware:

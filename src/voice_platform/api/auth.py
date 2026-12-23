@@ -137,6 +137,10 @@ def _client_key(meta: service.RequestMeta) -> str:
     return client_network(meta.ip)
 
 
+def _refused_here(settings: Settings, email: str) -> bool:
+    return email.strip().lower().rpartition("@")[2] in settings.refused_email_domains
+
+
 def _confirm_email(settings: Settings, to: str, token: str) -> AccountEmail:
     return AccountEmail(
         to=to, kind="verify_email", link=f"{settings.public_app_url}/verify-email?token={token}"
@@ -165,6 +169,8 @@ async def signup(
     mailer: Mailer,
 ) -> SessionResponse:
     await rate_limit(limiter, f"signup:ip:{_client_key(meta)}", limit=5, window_seconds=3600)
+    if _refused_here(settings, body.email):
+        raise AppError(403, "signup_closed", "New accounts are by invitation only at the moment.")
     try:
         if body.invitation_token:
             result = await service.signup_invited(
@@ -232,6 +238,8 @@ async def login(
     email_key = body.email.strip().lower()
     await rate_limit(limiter, f"login:ip:{_client_key(meta)}", limit=50, window_seconds=900)
     await rate_limit(limiter, f"login:email:{hash_token(email_key)}", limit=10, window_seconds=900)
+    if _refused_here(settings, body.email):
+        raise AppError(401, "invalid_credentials", "Email or password is incorrect.")
     try:
         session = await service.login(
             sm, email=body.email, password=body.password, meta=meta, session_ttl=_ttl(settings)

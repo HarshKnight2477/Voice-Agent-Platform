@@ -51,6 +51,7 @@ from voice_platform.shared.http_security import (
     BodyLimitMiddleware,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
+    WebsiteOnlyMiddleware,
 )
 from voice_platform.shared.logging import configure_logging, get_logger
 from voice_platform.shared.rate_limit import RedisRateLimiter
@@ -109,6 +110,10 @@ def install_middleware(app: FastAPI, settings: Settings) -> None:
         hsts=settings.app_env in (Environment.STAGING, Environment.PRODUCTION),
     )
     app.add_middleware(RequestContextMiddleware)
+    if settings.web_proxy_secret:  # outermost: nothing else runs for anybody but the website
+        app.add_middleware(
+            WebsiteOnlyMiddleware, secret=settings.web_proxy_secret.get_secret_value()
+        )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

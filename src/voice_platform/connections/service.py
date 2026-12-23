@@ -170,8 +170,12 @@ class Rules:
 
 async def platform_rules(s: AsyncSession, settings: Settings) -> Rules:
     row = await s.get(PlatformSettings, 1)
+    signup = (row and row.signup) or settings.signup_default
+    if signup == "open" and settings.web_proxy_secret:
+        # "Open" was chosen for this computer. On the internet, only people on the list.
+        signup = "listed"
     return Rules(
-        (row and row.signup) or settings.signup_default,
+        signup,
         tuple(row.signup_allowed) if row else (),
         row.calls_at_once
         if row and row.calls_at_once is not None

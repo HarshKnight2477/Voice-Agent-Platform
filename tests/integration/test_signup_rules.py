@@ -6,10 +6,11 @@ from collections.abc import AsyncIterator
 
 import pytest
 from api_harness import PASSWORD, Harness, csrf, make_harness, signup, unique_email
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from voice_platform.connections.service import Rules, may_sign_up
+from voice_platform.connections.service import Rules, may_sign_up, platform_rules
 from voice_platform.shared.config import Environment, Settings
 
 pytestmark = pytest.mark.integration
@@ -157,3 +158,35 @@ async def test_an_invited_person_can_join_while_sign_up_is_closed(hosted: Harnes
     assert len(me["memberships"]) == 1  # no business of their own
     h.client.cookies.clear()
     assert await join(email=unique_email()) == (400, "invalid_invitation")  # used up
+
+
+async def test_test_accounts_are_refused_on_the_internet_facing_api(
+    app_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    email = unique_email()
+    gen = make_harness(app_sessions)
+    h = await gen.__anext__()
+    assert (await signup(h, email)).status_code == 201
+    await gen.aclose()
+
+    domain = email.rpartition("@")[2]
+    gen = make_harness(app_sessions, refused_email_domains=[domain])
+    h = await gen.__anext__()
+    login = {"email": email.upper(), "password": PASSWORD}
+    answer = await h.client.post("/api/v1/auth/login", json=login)
+    assert (answer.status_code, answer.json()["code"]) == (401, "invalid_credentials")
+    assert (await signup(h, unique_email())).status_code == 403
+    await gen.aclose()
+
+
+async def test_open_sign_up_on_this_computer_is_a_list_on_the_internet(
+    app_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    def settings(secret: str | None) -> Settings:
+        return Settings.model_construct(
+            signup="open", web_proxy_secret=SecretStr(secret) if secret else None
+        )
+
+    async with app_sessions() as s:
+        assert (await platform_rules(s, settings(None))).signup == "open"
+        assert (await platform_rules(s, settings("s" * 40))).signup == "listed"

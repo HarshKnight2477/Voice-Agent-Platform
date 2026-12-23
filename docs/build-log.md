@@ -882,3 +882,21 @@ Started from a real test call to a "Dental Receptionist" that went badly.
 - Replies start 2.5 to 5 s after the caller stops on this PC.
 - The instant wording is English only; other languages go through the model.
 - Tests: backend 658 passed (1 skipped), web 24 passed, 9 browser tests, 7 restaurant calls.
+
+## Phase 9.4: website on Vercel, the rest on this PC
+For showing the platform to somebody elsewhere without renting a server.
+
+- The website forwards `/api` itself (`web/src/lib/forward.ts`) and adds a shared secret. The API
+  for the internet (port 8100) answers nothing without it (`WebsiteOnlyMiddleware`), and counts its
+  limits per visitor, using the address the website passes on.
+- `scripts/go_online.py` starts everything with one command and stops it with Ctrl+C. While it is
+  off, the website says so and comes back by itself.
+- On the internet, only addresses on the operator's list can make an account, even when sign-up is
+  open on this PC. The `@example.com` test accounts can't sign in there: their password is in the
+  public code.
+- New accounts start with their own empty business (tested again: agents, isolation, sign-up).
+
+**Checked**: a rehearsal on this PC with the built website; 179 integration, 482 unit, 27 web tests.
+
+**Limits**: this PC must be on. Voice calls over the internet need LiveKit Cloud keys. No emails are
+sent. Vercel takes uploads up to 4.5 MB, and its free plan is for non-commercial use.

@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     # keys, newest first, to allow rotation.
     credentials_master_key: SecretStr | None = None
 
+    # The website runs somewhere else (Vercel) and reaches this API over the internet. When set,
+    # only requests carrying this secret are answered; the website adds it on its own server.
+    web_proxy_secret: SecretStr | None = Field(default=None, min_length=32)
+    # Accounts on these domains can't be made or signed in to here (the test accounts, whose
+    # password is in the code, on the copy of the API that the internet reaches).
+    refused_email_domains: list[str] = Field(default_factory=list)
+
     # Where the dashboard lives; used to build links in account emails.
     public_app_url: str = "http://127.0.0.1:3000"
     # Browser origins allowed to call the API with cookies. Defaults to public_app_url.

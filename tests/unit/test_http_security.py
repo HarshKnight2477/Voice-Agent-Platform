@@ -15,6 +15,7 @@ from voice_platform.knowledge.reader import _bare_environment, read_document
 from voice_platform.shared.http_security import (
     BodyLimitMiddleware,
     RateLimitMiddleware,
+    WebsiteOnlyMiddleware,
     client_network,
 )
 
@@ -131,3 +132,22 @@ def test_the_file_reader_gets_no_secrets(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("APP_SECRET_KEY", "secret")
     monkeypatch.setenv("DATABASE_URL", "postgresql://secret")
     assert not {"APP_SECRET_KEY", "DATABASE_URL"} & set(_bare_environment())
+
+
+async def test_only_the_website_is_answered_and_visitors_are_counted_apart() -> None:
+    app = FastAPI()
+    app.add_middleware(WebsiteOnlyMiddleware, secret="s" * 40)
+
+    @app.get("/api/who")
+    async def who(request: Request) -> dict[str, object]:
+        assert request.client
+        return {"ip": request.client.host, "secret": "x-web-proxy-secret" in request.headers}
+
+    async with _client(app) as c:
+        assert (await c.get("/api/who")).status_code == 404
+        assert (await c.get("/docs", headers={"x-web-proxy-secret": "wrong"})).status_code == 404
+        ok = {"x-web-proxy-secret": "s" * 40}
+        there = await c.get("/api/who", headers=ok | {"x-web-client-ip": "198.51.100.4"})
+        assert there.json() == {"ip": "198.51.100.4", "secret": False}
+        made_up = await c.get("/api/who", headers=ok | {"x-web-client-ip": "nonsense"})
+        assert made_up.json()["ip"] == "unknown"

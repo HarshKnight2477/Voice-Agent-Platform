@@ -6,12 +6,17 @@ import type { NextConfig } from "next";
 // development (API_ORIGIN is read when the app is built).
 const API_ORIGIN = process.env.API_ORIGIN ?? "http://127.0.0.1:8000";
 
+// On Vercel the API is on another computer: src/app/api/[...path]/route.ts forwards instead, so
+// that it can add the shared secret and say clearly when that computer is off.
+const FORWARDED = Boolean(process.env.VERCEL);
+
 const nextConfig: NextConfig = {
   // A self-contained server for the container image (web/Dockerfile).
-  output: "standalone",
+  output: FORWARDED ? undefined : "standalone",
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
   async rewrites() {
+    if (FORWARDED) return [];
     return [{ source: "/api/:path*", destination: `${API_ORIGIN}/api/:path*` }];
   },
   async headers() {

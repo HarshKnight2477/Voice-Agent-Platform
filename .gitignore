@@ -54,3 +54,6 @@ Thumbs.db
 # Call recordings (local storage)
 .recordings/
 .knowledge/
+
+# Logs of scripts/go_online.py
+.online/

@@ -73,3 +73,14 @@ cd web; pnpm install; pnpm dev        # http://localhost:3000 (needs the API on 
 pnpm test; pnpm test:e2e              # component tests; browser tests (uses installed Edge)
 pnpm api:types                        # regenerate the typed API client after backend changes
 ```
+
+## Website on Vercel, everything else on this PC
+
+For showing the platform to somebody elsewhere. The website is always online; it works while this PC runs the rest, and says "switched off" otherwise.
+
+1. `uv run python scripts/go_online.py --prepare https://your-site.vercel.app` writes `.env.online` (private, with a new secret). Add the keys of a [LiveKit Cloud](https://cloud.livekit.io) project there for voice calls over the internet.
+2. Install [Tailscale](https://tailscale.com/download), sign in, and run `tailscale funnel --bg 8100`. It prints the address of this PC, which stays the same.
+3. On Vercel, import the repository with root directory `web` and paste the text of `.env.vercel` as its environment variables. `uv run python scripts/go_online.py --vercel https://this-pc.your-net.ts.net` writes that file (private).
+4. Every time: `uv run python scripts/go_online.py`. Ctrl+C takes it offline.
+
+Only the website can use the API this way. New accounts are limited to the list on the AI services page (open it on this PC), and the `@example.com` test accounts work on this PC only. No email is sent: password reset links are in `.online/api-internet.log`. Files over 4.5 MB can't be uploaded through Vercel.
