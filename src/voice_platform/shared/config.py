@@ -174,7 +174,12 @@ class Settings(BaseSettings):
     # Who may create an account: "open" = anyone, "listed" = addresses on the operator's list,
     # "closed" = nobody new. The operator, and people a business invited, always can. Empty =
     # open on this PC, closed when hosted. The operator can change it on the same page.
+    # Behind a website (WEB_PROXY_SECRET), "open" on that page counts only if this says "open" too.
     signup: Literal["", "open", "listed", "closed"] = ""
+    # Multiplies how often one visitor may sign up, sign in or reset a password before "Too many
+    # attempts". 1 = strict. Higher suits people who share one internet address, such as an office.
+    # Tries of two-step codes and emails sent to one person stay strict.
+    sign_in_tries_factor: int = Field(default=1, ge=1, le=100)
     # The operator needs two-step sign-in before changing anything on that page. Empty = only
     # when hosted. two_step_issuer is the name authenticator apps show next to the code.
     operator_two_step: Literal["", "required", "optional"] = ""

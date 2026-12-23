@@ -83,4 +83,4 @@ For showing the platform to somebody elsewhere. The website is always online; it
 3. On Vercel, import the repository with root directory `web` and paste the text of `.env.vercel` as its environment variables. `uv run python scripts/go_online.py --vercel https://this-pc.your-net.ts.net` writes that file (private).
 4. Every time: `uv run python scripts/go_online.py`. Ctrl+C takes it offline.
 
-Only the website can use the API this way. New accounts are limited to the list on the AI services page (open it on this PC), and the `@example.com` test accounts work on this PC only. No email is sent: password reset links are in `.online/api-internet.log`. Files over 4.5 MB can't be uploaded through Vercel.
+Only the website can use the API this way. Anyone can create an account, and starts with an empty business; to allow only some people, or nobody new, change it on the AI services page (open it on this PC). The `@example.com` test accounts work on this PC only. No email is sent: password reset links are in `.online/api-internet.log`. Files over 4.5 MB can't be uploaded through Vercel.

@@ -168,7 +168,8 @@ async def signup(
     limiter: Limiter,
     mailer: Mailer,
 ) -> SessionResponse:
-    await rate_limit(limiter, f"signup:ip:{_client_key(meta)}", limit=5, window_seconds=3600)
+    more = settings.sign_in_tries_factor
+    await rate_limit(limiter, f"signup:ip:{_client_key(meta)}", limit=5 * more, window_seconds=3600)
     if _refused_here(settings, body.email):
         raise AppError(403, "signup_closed", "New accounts are by invitation only at the moment.")
     try:
@@ -236,8 +237,11 @@ async def login(
     limiter: Limiter,
 ) -> SessionResponse:
     email_key = body.email.strip().lower()
-    await rate_limit(limiter, f"login:ip:{_client_key(meta)}", limit=50, window_seconds=900)
-    await rate_limit(limiter, f"login:email:{hash_token(email_key)}", limit=10, window_seconds=900)
+    more = settings.sign_in_tries_factor
+    await rate_limit(limiter, f"login:ip:{_client_key(meta)}", limit=50 * more, window_seconds=900)
+    await rate_limit(
+        limiter, f"login:email:{hash_token(email_key)}", limit=10 * more, window_seconds=900
+    )
     if _refused_here(settings, body.email):
         raise AppError(401, "invalid_credentials", "Email or password is incorrect.")
     try:
@@ -356,7 +360,8 @@ async def request_password_reset(
     limiter: Limiter,
     mailer: Mailer,
 ) -> dict[str, str]:
-    await rate_limit(limiter, f"reset:ip:{_client_key(meta)}", limit=5, window_seconds=3600)
+    more = settings.sign_in_tries_factor
+    await rate_limit(limiter, f"reset:ip:{_client_key(meta)}", limit=5 * more, window_seconds=3600)
     await rate_limit(
         limiter,
         f"reset:email:{hash_token(body.email.strip().lower())}",
@@ -390,8 +395,9 @@ async def confirm_password_reset(
     meta: Meta,
     limiter: Limiter,
 ) -> None:
+    more = settings.sign_in_tries_factor
     await rate_limit(
-        limiter, f"reset-confirm:ip:{_client_key(meta)}", limit=10, window_seconds=3600
+        limiter, f"reset-confirm:ip:{_client_key(meta)}", limit=10 * more, window_seconds=3600
     )
     try:
         await service.reset_password(sm, body.token, body.new_password, meta)

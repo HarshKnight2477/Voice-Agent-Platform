@@ -891,8 +891,13 @@ For showing the platform to somebody elsewhere without renting a server.
   limits per visitor, using the address the website passes on.
 - `scripts/go_online.py` starts everything with one command and stops it with Ctrl+C. While it is
   off, the website says so and comes back by itself.
-- On the internet, only addresses on the operator's list can make an account, even when sign-up is
-  open on this PC. The `@example.com` test accounts can't sign in there: their password is in the
+- Anyone can make an account on the website, unless the operator chose "People on my list" or
+  "Nobody new" on the AI services page (`SIGNUP=open` in `go_online.py`). At first only listed
+  addresses could; changed on request.
+- "Too many attempts" comes ten times later while `go_online.py` runs (`SIGN_IN_TRIES_FACTOR`): 50
+  sign-ups an hour and 500 sign-ins per 15 minutes from one address, 100 sign-ins per 15 minutes
+  for one account. Codes of two-step sign-in and emails to one person keep their strict limits.
+- The `@example.com` test accounts can't sign in there: their password is in the
   public code.
 - New accounts start with their own empty business (tested again: agents, isolation, sign-up).
 

@@ -117,12 +117,14 @@ def main() -> None:
         sys.exit(f"Fill in all of {', '.join(LIVEKIT)} in .env.online, or none.")
     if not calls:
         print("No LiveKit Cloud keys in .env.online: voice calls work on this computer only.")
-    here = os.environ | calls
+    # Ten times the usual tries, so a demo doesn't end in "Too many attempts".
+    here = os.environ | calls | {"SIGN_IN_TRIES_FACTOR": "10"}
     internet = here | {
         "PUBLIC_APP_URL": online["PUBLIC_APP_URL"],
         "WEB_PROXY_SECRET": online["WEB_PROXY_SECRET"],
         "COOKIE_SECURE": "true",
-        "SIGNUP": "listed",
+        # Anyone can make an account, unless the AI services page says "listed" or "closed".
+        "SIGNUP": "open",
         # The test accounts' password is in the code: they work on this computer only.
         "REFUSED_EMAIL_DOMAINS": '["example.com", "online-check.dev"]',
         # The API for this computer already does these jobs.

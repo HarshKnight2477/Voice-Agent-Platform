@@ -10,6 +10,7 @@ from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from voice_platform.connections.models import PlatformSettings
 from voice_platform.connections.service import Rules, may_sign_up, platform_rules
 from voice_platform.shared.config import Environment, Settings
 
@@ -179,14 +180,31 @@ async def test_test_accounts_are_refused_on_the_internet_facing_api(
     await gen.aclose()
 
 
-async def test_open_sign_up_on_this_computer_is_a_list_on_the_internet(
+async def test_open_sign_up_on_the_internet_has_to_be_chosen_there_too(
     app_sessions: async_sessionmaker[AsyncSession],
 ) -> None:
-    def settings(secret: str | None) -> Settings:
-        return Settings.model_construct(
-            signup="open", web_proxy_secret=SecretStr(secret) if secret else None
-        )
+    def settings(signup: str, secret: SecretStr | None) -> Settings:
+        return Settings.model_construct(signup=signup, web_proxy_secret=secret)
 
-    async with app_sessions() as s:
-        assert (await platform_rules(s, settings(None))).signup == "open"
-        assert (await platform_rules(s, settings("s" * 40))).signup == "listed"
+    secret = SecretStr("s" * 40)
+    async with app_sessions() as s:  # never committed
+        await s.merge(PlatformSettings(id=1, signup="open", signup_allowed=[]))
+        await s.flush()
+        assert (await platform_rules(s, settings("", None))).signup == "open"
+        assert (await platform_rules(s, settings("", secret))).signup == "listed"
+        assert (await platform_rules(s, settings("open", secret))).signup == "open"
+        # What the operator chose on the page still closes it.
+        await s.merge(PlatformSettings(id=1, signup="listed", signup_allowed=[]))
+        await s.flush()
+        assert (await platform_rules(s, settings("open", secret))).signup == "listed"
+
+
+async def test_more_tries_when_the_settings_say_so(
+    app_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    gen = make_harness(app_sessions, sign_in_tries_factor=2)
+    h = await gen.__anext__()
+    login = {"email": unique_email(), "password": PASSWORD}
+    codes = [(await h.client.post("/api/v1/auth/login", json=login)).status_code for _ in range(21)]
+    assert codes == [401] * 20 + [429]
+    await gen.aclose()
