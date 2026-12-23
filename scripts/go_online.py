@@ -57,12 +57,13 @@ def write_for_vercel(this_pc: str) -> None:
     known = read_settings()
     if not this_pc.startswith("https://") or not known.get("WEB_PROXY_SECRET"):
         sys.exit("Run --prepare first, and give this PC's address with https://")
-    FOR_VERCEL.write_text(
-        f"API_ORIGIN={this_pc.rstrip('/')}\n"
-        f"WEB_PROXY_SECRET={known['WEB_PROXY_SECRET']}\n"
-        f"LIVEKIT_PUBLIC_URL={known.get('LIVEKIT_URL', '')}\n",
-        encoding="utf-8",
-    )
+    values = {
+        "API_ORIGIN": this_pc.rstrip("/"),
+        "WEB_PROXY_SECRET": known["WEB_PROXY_SECRET"],
+        "LIVEKIT_PUBLIC_URL": known.get("LIVEKIT_URL", ""),
+    }
+    lines = [f"{name}={value}\n" for name, value in values.items() if value]
+    FOR_VERCEL.write_text("".join(lines), encoding="utf-8")
     print(f"Written: {FOR_VERCEL}")
 
 
