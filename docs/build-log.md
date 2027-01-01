@@ -936,3 +936,27 @@ took 15 s and was an apology.
 - On a loudspeaker without echo cancelling the agent can still take its own voice for the caller.
   Browsers cancel echo; the test call has none.
 - After "uh-huh" the agent pauses for about 3 s before it carries on.
+
+## Phase 9.6: what a product review found
+The product was reviewed as a clinic owner would use it. Fixed here:
+
+- **Messages were saved but shown nowhere.** A Messages page, a count in the menu and on Home,
+  "Done" (`api/caller_messages.py`).
+- **Nobody was told.** Owners and admins get an email at once for a message, an emergency or a
+  transfer nobody answered (`calls/alerts.py`); the operator when calls break. The emails only
+  link to the dashboard. They need `EMAIL_PROVIDER=smtp`; the pages say so until then.
+- **"Answering calls" with no phone number.** Now only with a connected number.
+- **All days closed went unnoticed.** Setup warns and offers Monday to Saturday, 9 to 6, asks clinics
+  and salons who callers book with, marks unfinished steps, and lists them before publishing.
+- **Bookings by hand** (`api/bookings.py`): add, move, block time. Not with Google Calendar
+  connected: there the calendar itself is the place.
+- **Team page**, a shorter call page (result first, technical details folded away), and steps for
+  connecting a phone number. `SIP_PUBLIC_ADDRESS` is the address shown there.
+- The sign-in page no longer promises Hindi.
+- **Backups on this PC** (`backup` in `compose.yaml`, `.backups/`): every 6 hours, encrypted,
+  a restore tried every week. The passphrase is `BACKUP_PASSPHRASE` in `.env`.
+- **Two calls at once** while `go_online.py` runs (`CALLS_AT_ONCE_TOTAL`). Measured here: replies after
+  3.7 s with one caller, 4.1 s with two, 4.6 s with three. The logs of the last 5 runs are kept.
+
+**Not done**: WhatsApp, Hindi, a price page and payments, online speech, a server. They need an
+account, a price or a decision first.

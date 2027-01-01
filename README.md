@@ -81,6 +81,6 @@ For showing the platform to somebody elsewhere. The website is always online; it
 1. `uv run python scripts/go_online.py --prepare https://your-site.vercel.app` writes `.env.online` (private, with a new secret). Add the keys of a [LiveKit Cloud](https://cloud.livekit.io) project there for voice calls over the internet.
 2. Install [Tailscale](https://tailscale.com/download), sign in, and run `tailscale funnel --bg 8100`. It prints the address of this PC, which stays the same.
 3. On Vercel, import the repository with root directory `web` and paste the text of `.env.vercel` as its environment variables. `uv run python scripts/go_online.py --vercel https://this-pc.your-net.ts.net` writes that file (private).
-4. Every time: `uv run python scripts/go_online.py`. Ctrl+C takes it offline.
+4. Every time: `uv run python scripts/go_online.py`. Ctrl+C takes it offline. It loads the AI model first, allows two calls at once (`CALLS_AT_ONCE_TOTAL`), and keeps encrypted backups in `.backups/`: copy that folder, and `BACKUP_PASSPHRASE` from `.env`, somewhere else. Set the `SMTP_*` settings and `EMAIL_PROVIDER=smtp` in `.env` so alerts, invitations and password resets are really sent.
 
 Only the website can use the API this way. Anyone can create an account, and starts with an empty business; to allow only some people, or nobody new, change it on the AI services page (open it on this PC). The `@example.com` test accounts work on this PC only. No email is sent: password reset links are in `.online/api-internet.log`. Files over 4.5 MB can't be uploaded through Vercel.

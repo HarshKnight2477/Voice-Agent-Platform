@@ -18,8 +18,8 @@ test("a new business creates, sets up and publishes an agent", async ({ page }) 
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByRole("heading", { name: title, level: 1, exact: true })).toBeVisible();
     if (title === "Voice") {
-      await expect(page.getByText("Ananya")).toBeVisible(); // Hindi voices offered
       await page.getByRole("radio").first().check();
+      await expect(page.getByText("Ananya")).toBeVisible(); // speaks English too, with an Indian accent
     }
     if (title === "Capabilities") {
       await expect(page.getByRole("heading", { name: "Step-by-step flows" })).toBeVisible();
@@ -30,7 +30,7 @@ test("a new business creates, sets up and publishes an agent", async ({ page }) 
 
   await expect(page.getByRole("heading", { name: "Salon & Spa Booking", level: 1 })).toBeVisible();
   await expect(page.getByText("Version 1")).toBeVisible();
-  await expect(page.getByText("Live").first()).toBeVisible();
+  await expect(page.getByText("Published, no phone number yet")).toBeVisible();
 
   // The saved draft kept the wizard's choices.
   await page.getByRole("tab", { name: "Settings" }).click();

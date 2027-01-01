@@ -118,6 +118,16 @@ export function BusinessSection({ config, update }: SectionProps) {
             </Button>
           </span>
         </div>
+        {openDays === 0 && (
+          <Alert tone="warning">
+            Every day is closed, so the agent tells callers you&apos;re closed and can&apos;t book anything. Set your
+            hours below, or start with{" "}
+            <button type="button" className="font-medium underline" onClick={() => applyTo(["mon", "tue", "wed", "thu", "fri", "sat"])}>
+              Monday to Saturday, 9 am to 6 pm
+            </button>
+            .
+          </Alert>
+        )}
         {openDays > 0 && openDays < 3 && (
           <Alert tone="warning">
             Only open {openDays === 1 ? "one day" : "two days"} a week? The agent will turn down bookings on every
@@ -309,6 +319,10 @@ export function VoiceSection({ config, update }: SectionProps) {
   const audio = useRef<HTMLAudioElement | null>(null);
   const v = config.voice;
   const rate = v.speaking_rate ?? 1;
+  // A Hindi voice doesn't make the agent speak Hindi, so only voices for the agent's language.
+  const language = (config.language ?? "en-US").split("-")[0]!;
+  const speaks = (x: { languages: string[] }) => x.languages.some((l) => l.split("-")[0] === language);
+  const offered = voices.data?.filter((x) => x.id === v.voice_id || speaks(x)) ?? [];
 
   async function preview(id: string) {
     audio.current?.pause();
@@ -343,7 +357,7 @@ export function VoiceSection({ config, update }: SectionProps) {
         </Alert>
       )}
       <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Voice">
-        {voices.data?.map((voice) => {
+        {(offered.length ? offered : (voices.data ?? [])).map((voice) => {
           const selected = v.voice_id === voice.id;
           return (
             <div

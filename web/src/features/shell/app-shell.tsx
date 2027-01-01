@@ -1,25 +1,28 @@
 "use client";
 
-import { BarChart3, BookOpen, Bot, CalendarCheck, Home, LogOut, Menu, Phone, PhoneCall, Plug, Sparkles, UserCog, X } from "lucide-react";
+import { BarChart3, BookOpen, Bot, CalendarCheck, Home, LogOut, Menu, MessageSquare, Phone, PhoneCall, Plug, Sparkles, UserCog, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { ConfirmEmail } from "@/features/auth/confirm-email";
 import { useMe, useSignOut } from "@/features/auth/session";
+import { useMessageSummary } from "@/features/messages/api";
 import { BusinessSwitcher } from "@/features/shell/business-switcher";
 import { ThemeToggle } from "@/features/shell/theme-toggle";
 import { cn } from "@/lib/cn";
 
 const NAV = [
   { href: "/home", label: "Home", icon: Home },
+  { href: "/messages", label: "Messages", icon: MessageSquare },
+  { href: "/bookings", label: "Bookings", icon: CalendarCheck },
+  { href: "/calls", label: "Calls", icon: PhoneCall },
   { href: "/agents", label: "Agents", icon: Bot },
   { href: "/knowledge", label: "Knowledge", icon: BookOpen },
   { href: "/phone-numbers", label: "Phone numbers", icon: Phone },
-  { href: "/bookings", label: "Bookings", icon: CalendarCheck },
-  { href: "/calls", label: "Calls", icon: PhoneCall },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/integrations", label: "Integrations", icon: Plug },
+  { href: "/team", label: "Team", icon: Users },
 ];
 
 // Only for whoever runs the platform.
@@ -28,6 +31,7 @@ const OPERATOR_NAV = { href: "/ai-services", label: "AI services", icon: Sparkle
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
   const { data: me } = useMe();
+  const unread = useMessageSummary().data?.new ?? 0;
   const items = me?.is_operator ? [...NAV, OPERATOR_NAV] : NAV;
   return (
     <nav aria-label="Main" className="space-y-0.5">
@@ -46,6 +50,12 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Icon className={cn("size-4", active ? "text-accent" : "")} aria-hidden />
             {label}
+            {href === "/messages" && unread > 0 && (
+              <span className="ml-auto rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-white">
+                {unread > 99 ? "99+" : unread}
+                <span className="sr-only"> new</span>
+              </span>
+            )}
           </Link>
         );
       })}

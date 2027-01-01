@@ -5,11 +5,13 @@ import Link from "next/link";
 import { AgentAvatar } from "@/components/brand/agent-avatar";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/card";
+import { useLiveState } from "@/features/agents/live";
 import { useAgents, useTemplates } from "@/features/agents/queries";
 import { can, useMe } from "@/features/auth/session";
 
 export default function AgentsPage() {
   const { data: me } = useMe();
+  const stateOf = useLiveState();
   const agents = useAgents();
   const templates = useTemplates();
   const canCreate = can(me, "agents.write");
@@ -56,17 +58,19 @@ export default function AgentsPage() {
       {agents.data && agents.data.data.length > 0 && (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {agents.data.data.map((a) => {
-            const live = Boolean(a.published_version_id);
+            const state = stateOf(a);
             return (
               <li key={a.id}>
                 <Link href={`/agents/${a.id}`} className="group block h-full">
                   <Card className="flex h-full flex-col gap-4 transition-[border-color,transform] group-hover:-translate-y-0.5 group-hover:border-primary/50">
                     <div className="flex items-start justify-between gap-3">
-                      <AgentAvatar id={a.id} name={a.name} live={live} />
-                      {live ? (
+                      <AgentAvatar id={a.id} name={a.name} live={state === "answering"} />
+                      {state === "answering" ? (
                         <Badge tone="success" dot>
-                          Live
+                          Answering calls
                         </Badge>
+                      ) : state === "published" ? (
+                        <Badge tone="warning">No number yet</Badge>
                       ) : (
                         <Badge>Draft</Badge>
                       )}

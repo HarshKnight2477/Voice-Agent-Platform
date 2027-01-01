@@ -6,10 +6,22 @@ import { Button } from "@/components/ui/button";
 import { Phone } from "lucide-react";
 import { Alert, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
+import { HowToConnect, LastCall } from "@/features/phone/how-to-connect";
 import { usePhoneNumbers } from "@/features/agents/api";
 import { useAgents, useOrgKey } from "@/features/agents/queries";
 import { can, useMe } from "@/features/auth/session";
 import { api, ApiError, unwrap } from "@/lib/api/client";
+
+const PROVIDERS: Record<string, string> = {
+  vobiz: "Vobiz",
+  plivo: "Plivo",
+  exotel: "Exotel",
+  twilio: "Twilio",
+  telnyx: "Telnyx",
+  pbx: "Office phone system (PBX)",
+  softphone: "Softphone (for testing)",
+  other: "Another provider",
+};
 
 function message(err: unknown): string {
   if (err instanceof ApiError) return err.problem.errors?.[0]?.message ?? err.problem.detail ?? err.problem.title;
@@ -86,6 +98,7 @@ export default function PhoneNumbersPage() {
         description="Keep your phone provider (Vobiz, Plivo, Exotel or your office system) and point your number at an agent."
       />
       {error && <Alert>{error}</Alert>}
+      <HowToConnect numbers={(numbers.data?.data ?? []).map((n) => n.e164)} />
 
       {numbers.isLoading && <Skeleton className="h-24" />}
       {numbers.data?.data.length === 0 && (
@@ -103,6 +116,7 @@ export default function PhoneNumbersPage() {
                 <span>
                   <span className="font-medium">{n.e164}</span> {n.label && <span className="text-muted">· {n.label}</span>}
                   <span className="block text-muted">
+                    <LastCall number={n.e164} />
                     {agentName(n.agent_id) ? `Answered by ${agentName(n.agent_id)}` : "Not answered by any agent"}
                     {n.can_call_out && " · can place calls"}
                   </span>
@@ -123,19 +137,21 @@ export default function PhoneNumbersPage() {
               <Field label="Provider">
                 {(p) => (
                   <Select {...p} name="provider" defaultValue="vobiz">
-                    {["vobiz", "plivo", "exotel", "twilio", "telnyx", "pbx", "softphone", "other"].map((v) => (
-                      <option key={v} value={v}>
-                        {v}
+                    {Object.entries(PROVIDERS).map(([key, name]) => (
+                      <option key={key} value={key}>
+                        {name}
                       </option>
                     ))}
                   </Select>
                 )}
               </Field>
-              <Field label="SIP username">{(p) => <Input {...p} name="username" autoComplete="off" />}</Field>
-              <Field label="SIP password" hint="Stored encrypted and never shown again.">
+              <Field label="Username for incoming calls" hint="Make one up, and enter the same one at your provider.">
+                {(p) => <Input {...p} name="username" autoComplete="off" />}
+              </Field>
+              <Field label="Password for incoming calls" hint="Make up a long one. Stored encrypted and never shown again.">
                 {(p) => <Input {...p} name="password" type="password" autoComplete="new-password" />}
               </Field>
-              <Field label="Outbound SIP address" hint="Optional: lets agents place calls, e.g. sip.vobiz.ai">
+              <Field label="Provider's SIP address" hint="Optional. Only if agents should place calls too, e.g. sip.vobiz.ai">
                 {(p) => <Input {...p} name="outbound" />}
               </Field>
               <Button type="submit">Add provider</Button>

@@ -32,6 +32,9 @@ const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 
 const clock = (m: number) =>
   new Date(Date.UTC(2000, 0, 1, 0, m)).toLocaleTimeString(undefined, { timeZone: "UTC", hour: "numeric", minute: "2-digit" });
 
+/** Time blocked for everybody shows in every column. */
+const forAll = (b: Booking) => b.source === "block" && !b.staff;
+
 /** One day as a diary: a column per doctor (or one column), filled in as calls come in. */
 export function DayCalendar() {
   const setup = useBookingCalendar();
@@ -69,13 +72,13 @@ export function DayCalendar() {
   const columns = staff.length
     ? [
         ...staff.map((s) => ({ name: s.name, role: s.role, hours: s.hours[key], own: Object.keys(s.hours).length > 0 })),
-        ...(list.some((b) => !staff.some((s) => s.name === b.staff))
+        ...(list.some((b) => !forAll(b) && !staff.some((s) => s.name === b.staff))
           ? [{ name: "", role: "Not assigned", hours: undefined, own: false }]
           : []),
       ]
     : [{ name: "", role: "All bookings", hours: undefined, own: false }];
   const inColumn = (name: string) =>
-    list.filter((b) => (name ? b.staff === name : !staff.some((s) => s.name === b.staff)));
+    list.filter((b) => forAll(b) || (name ? b.staff === name : !staff.some((s) => s.name === b.staff)));
 
   const starts = [9 * 60, ...list.map((b) => minutesIn(zone, b.starts_at))];
   const ends = [18 * 60, ...list.map((b) => minutesIn(zone, b.starts_at) + length(b))];
@@ -113,7 +116,7 @@ export function DayCalendar() {
 
       <div className="grid grid-cols-7 gap-1.5" role="group" aria-label="Day">
         {week.map((d) => {
-          const n = byDay.get(d)?.length ?? 0;
+          const n = byDay.get(d)?.filter((b) => b.source !== "block").length ?? 0;
           const shut = setup.data?.closed_dates.some((c) => c.day === d);
           return (
             <button
@@ -208,12 +211,13 @@ export function place(list: Booking[], zone: string): { b: Booking; lane: number
 
 function Block({ b, zone, top, lane, lanes }: { b: Booking; zone: string; top: number; lane: number; lanes: number }) {
   const onCall = b.source === "call";
+  const blocked = b.source === "block";
   const short = length(b) < 40; // one line only
   return (
     <li
       className={cn(
         "absolute truncate rounded-md border-l-4 px-2 py-1 text-xs",
-        onCall ? "border-success bg-success/15" : "border-primary bg-primary-soft",
+        blocked ? "border-border bg-surface-2 text-muted" : onCall ? "border-success bg-success/15" : "border-primary bg-primary-soft",
       )}
       style={{
         top: top + 1,
@@ -221,7 +225,7 @@ function Block({ b, zone, top, lane, lanes }: { b: Booking; zone: string; top: n
         left: `calc(${(lane / lanes) * 100}% + 3px)`,
         width: `calc(${100 / lanes}% - 6px)`,
       }}
-      title={`${b.customer_name}${b.customer_phone ? `, ${b.customer_phone}` : ""}, reference ${b.reference}`}
+      title={blocked ? `Blocked: ${b.customer_name}` : `${b.customer_name}${b.customer_phone ? `, ${b.customer_phone}` : ""}, reference ${b.reference}`}
     >
       <span className={cn("truncate font-semibold", short ? "inline" : "block")}>{b.customer_name}</span>
       <span className={cn("truncate text-muted", short ? "inline" : "block")}>

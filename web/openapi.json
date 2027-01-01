@@ -2547,6 +2547,164 @@
     }
    }
   },
+  "/api/v1/messages": {
+   "get": {
+    "tags": [
+     "messages"
+    ],
+    "summary": "List Caller Messages",
+    "description": "Newest first.",
+    "operationId": "list_caller_messages_api_v1_messages_get",
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 100,
+       "minimum": 1,
+       "default": 25,
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 200
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "new",
+          "done"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_CallerMessageOut_"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/messages/summary": {
+   "get": {
+    "tags": [
+     "messages"
+    ],
+    "summary": "Caller Message Summary",
+    "operationId": "caller_message_summary_api_v1_messages_summary_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CallerMessageSummary"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/messages/{message_id}": {
+   "patch": {
+    "tags": [
+     "messages"
+    ],
+    "summary": "Update Caller Message",
+    "description": "Mark a message as dealt with, or as new again.",
+    "operationId": "update_caller_message_api_v1_messages__message_id__patch",
+    "parameters": [
+     {
+      "name": "message_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Message Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CallerMessageUpdate"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CallerMessageOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/analytics/calls": {
    "get": {
     "tags": [
@@ -2717,6 +2875,27 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/phone-setup": {
+   "get": {
+    "tags": [
+     "telephony"
+    ],
+    "summary": "Phone Setup",
+    "operationId": "phone_setup_api_v1_phone_setup_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneSetupOut"
         }
        }
       }
@@ -4181,6 +4360,25 @@
        "default": 14,
        "title": "Days"
       }
+     },
+     {
+      "name": "call_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "format": "uuid"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Made on this call, any date",
+       "title": "Call Id"
+      },
+      "description": "Made on this call, any date"
      }
     ],
     "responses": {
@@ -4194,6 +4392,45 @@
           "$ref": "#/components/schemas/BookingOut"
          },
          "title": "Response List Bookings Api V1 Bookings Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "bookings"
+    ],
+    "summary": "Add Booking",
+    "operationId": "add_booking_api_v1_bookings_post",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BookingCreate"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BookingOut"
         }
        }
       }
@@ -4277,6 +4514,59 @@
          },
          "type": "array",
          "title": "Response List Messages Api V1 Outbound Messages Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/bookings/{booking_id}/move": {
+   "post": {
+    "tags": [
+     "bookings"
+    ],
+    "summary": "Move Booking",
+    "operationId": "move_booking_api_v1_bookings__booking_id__move_post",
+    "parameters": [
+     {
+      "name": "booking_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Booking Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/When"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BookingOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -5292,6 +5582,80 @@
     "title": "BookingCalendarOut",
     "description": "What the calendar view needs besides the bookings."
    },
+   "BookingCreate": {
+    "properties": {
+     "day": {
+      "type": "string",
+      "format": "date",
+      "title": "Day"
+     },
+     "at": {
+      "type": "string",
+      "format": "time",
+      "title": "At"
+     },
+     "minutes": {
+      "type": "integer",
+      "maximum": 1440.0,
+      "minimum": 5.0,
+      "title": "Minutes"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "Timezone"
+     },
+     "staff": {
+      "type": "string",
+      "maxLength": 80,
+      "title": "Staff",
+      "default": ""
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "appointment",
+       "reservation",
+       "block"
+      ],
+      "title": "Kind"
+     },
+     "customer_name": {
+      "type": "string",
+      "maxLength": 100,
+      "title": "Customer Name",
+      "description": "For a block: the reason",
+      "default": ""
+     },
+     "customer_phone": {
+      "type": "string",
+      "pattern": "^(\\+?[0-9 ()-]{5,25})?$",
+      "title": "Customer Phone",
+      "default": ""
+     },
+     "service": {
+      "type": "string",
+      "maxLength": 100,
+      "title": "Service",
+      "default": ""
+     },
+     "party_size": {
+      "type": "integer",
+      "maximum": 500.0,
+      "minimum": 1.0,
+      "title": "Party Size",
+      "default": 1
+     }
+    },
+    "type": "object",
+    "required": [
+     "day",
+     "at",
+     "minutes",
+     "timezone",
+     "kind"
+    ],
+    "title": "BookingCreate"
+   },
    "BookingOut": {
     "properties": {
      "id": {
@@ -6099,6 +6463,98 @@
      "details_deleted_at"
     ],
     "title": "CallSummary"
+   },
+   "CallerMessageOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Id"
+     },
+     "call_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Call Id"
+     },
+     "caller_name": {
+      "type": "string",
+      "title": "Caller Name"
+     },
+     "callback_number": {
+      "type": "string",
+      "title": "Callback Number"
+     },
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "new",
+       "done"
+      ],
+      "title": "Status"
+     },
+     "is_test": {
+      "type": "boolean",
+      "title": "Is Test",
+      "description": "Left in a test call"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "call_id",
+     "caller_name",
+     "callback_number",
+     "message",
+     "status",
+     "is_test",
+     "created_at"
+    ],
+    "title": "CallerMessageOut"
+   },
+   "CallerMessageSummary": {
+    "properties": {
+     "new": {
+      "type": "integer",
+      "title": "New"
+     },
+     "email_works": {
+      "type": "boolean",
+      "title": "Email Works",
+      "description": "False while the platform has no email service, so no alert can be sent"
+     }
+    },
+    "type": "object",
+    "required": [
+     "new",
+     "email_works"
+    ],
+    "title": "CallerMessageSummary"
+   },
+   "CallerMessageUpdate": {
+    "properties": {
+     "status": {
+      "type": "string",
+      "enum": [
+       "new",
+       "done"
+      ],
+      "title": "Status"
+     }
+    },
+    "type": "object",
+    "required": [
+     "status"
+    ],
+    "title": "CallerMessageUpdate"
    },
    "CarrierCreate": {
     "properties": {
@@ -8075,6 +8531,11 @@
       "type": "integer",
       "title": "Data Retention Days"
      },
+     "alert_emails": {
+      "type": "boolean",
+      "title": "Alert Emails",
+      "description": "Email owners and admins about messages, emergencies and failed transfers"
+     },
      "created_at": {
       "type": "string",
       "format": "date-time",
@@ -8088,6 +8549,7 @@
      "slug",
      "timezone",
      "data_retention_days",
+     "alert_emails",
      "created_at"
     ],
     "title": "OrganizationOut"
@@ -8130,6 +8592,17 @@
        }
       ],
       "title": "Data Retention Days"
+     },
+     "alert_emails": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Emails"
      }
     },
     "type": "object",
@@ -8281,6 +8754,34 @@
      "next_cursor"
     ],
     "title": "Page[CallSummary]"
+   },
+   "Page_CallerMessageOut_": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/CallerMessageOut"
+      },
+      "type": "array",
+      "title": "Data"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Cursor"
+     }
+    },
+    "type": "object",
+    "required": [
+     "data",
+     "next_cursor"
+    ],
+    "title": "Page[CallerMessageOut]"
    },
    "Page_CarrierOut_": {
     "properties": {
@@ -8579,6 +9080,27 @@
     "additionalProperties": false,
     "type": "object",
     "title": "Personality"
+   },
+   "PhoneSetupOut": {
+    "properties": {
+     "sip_address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sip Address",
+      "description": "Where phone providers send calls (host:port). None: this server can't be reached from the phone network yet"
+     }
+    },
+    "type": "object",
+    "required": [
+     "sip_address"
+    ],
+    "title": "PhoneSetupOut"
    },
    "PlatformSettingsIn": {
     "properties": {
@@ -10626,6 +11148,45 @@
     "type": "object",
     "title": "VoiceSettings",
     "description": "Provider-neutral voice choice. Validated against real provider catalogs in Phase 3."
+   },
+   "When": {
+    "properties": {
+     "day": {
+      "type": "string",
+      "format": "date",
+      "title": "Day"
+     },
+     "at": {
+      "type": "string",
+      "format": "time",
+      "title": "At"
+     },
+     "minutes": {
+      "type": "integer",
+      "maximum": 1440.0,
+      "minimum": 5.0,
+      "title": "Minutes"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "Timezone"
+     },
+     "staff": {
+      "type": "string",
+      "maxLength": 80,
+      "title": "Staff",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "day",
+     "at",
+     "minutes",
+     "timezone"
+    ],
+    "title": "When",
+    "description": "As the business's own clock shows it."
    },
    "Workflow": {
     "properties": {

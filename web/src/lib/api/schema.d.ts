@@ -830,6 +830,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Caller Messages
+         * @description Newest first.
+         */
+        get: operations["list_caller_messages_api_v1_messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/messages/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Caller Message Summary */
+        get: operations["caller_message_summary_api_v1_messages_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Caller Message
+         * @description Mark a message as dealt with, or as new again.
+         */
+        patch: operations["update_caller_message_api_v1_messages__message_id__patch"];
+        trace?: never;
+    };
     "/api/v1/analytics/calls": {
         parameters: {
             query?: never;
@@ -859,6 +916,23 @@ export interface paths {
         put?: never;
         /** Create Carrier */
         post: operations["create_carrier_api_v1_carriers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/phone-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phone Setup */
+        get: operations["phone_setup_api_v1_phone_setup_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1305,7 +1379,8 @@ export interface paths {
         /** List Bookings */
         get: operations["list_bookings_api_v1_bookings_get"];
         put?: never;
-        post?: never;
+        /** Add Booking */
+        post: operations["add_booking_api_v1_bookings_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1344,6 +1419,23 @@ export interface paths {
         get: operations["list_messages_api_v1_outbound_messages_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bookings/{booking_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move Booking */
+        post: operations["move_booking_api_v1_bookings__booking_id__move_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1778,6 +1870,54 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        /** BookingCreate */
+        BookingCreate: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * At
+             * Format: time
+             */
+            at: string;
+            /** Minutes */
+            minutes: number;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Staff
+             * @default
+             */
+            staff: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "appointment" | "reservation" | "block";
+            /**
+             * Customer Name
+             * @description For a block: the reason
+             * @default
+             */
+            customer_name: string;
+            /**
+             * Customer Phone
+             * @default
+             */
+            customer_phone: string;
+            /**
+             * Service
+             * @default
+             */
+            service: string;
+            /**
+             * Party Size
+             * @default 1
+             */
+            party_size: number;
+        };
         /** BookingOut */
         BookingOut: {
             /**
@@ -2082,6 +2222,58 @@ export interface components {
              * @description When the conversation, recording and caller's number were deleted, because the call is older than the business keeps them
              */
             details_deleted_at: string | null;
+        };
+        /** CallerMessageOut */
+        CallerMessageOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Call Id
+             * Format: uuid
+             */
+            call_id: string;
+            /** Caller Name */
+            caller_name: string;
+            /** Callback Number */
+            callback_number: string;
+            /** Message */
+            message: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "done";
+            /**
+             * Is Test
+             * @description Left in a test call
+             */
+            is_test: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** CallerMessageSummary */
+        CallerMessageSummary: {
+            /** New */
+            new: number;
+            /**
+             * Email Works
+             * @description False while the platform has no email service, so no alert can be sent
+             */
+            email_works: boolean;
+        };
+        /** CallerMessageUpdate */
+        CallerMessageUpdate: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "done";
         };
         /** CarrierCreate */
         CarrierCreate: {
@@ -2921,6 +3113,11 @@ export interface components {
             /** Data Retention Days */
             data_retention_days: number;
             /**
+             * Alert Emails
+             * @description Email owners and admins about messages, emergencies and failed transfers
+             */
+            alert_emails: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -2934,6 +3131,8 @@ export interface components {
             timezone?: string | null;
             /** Data Retention Days */
             data_retention_days?: number | null;
+            /** Alert Emails */
+            alert_emails?: boolean | null;
         };
         /** OutboundCallCreate */
         OutboundCallCreate: {
@@ -2987,6 +3186,13 @@ export interface components {
         Page_CallSummary_: {
             /** Data */
             data: components["schemas"]["CallSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[CallerMessageOut] */
+        Page_CallerMessageOut_: {
+            /** Data */
+            data: components["schemas"]["CallerMessageOut"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -3076,6 +3282,14 @@ export interface components {
              * @default
              */
             persona_name: string;
+        };
+        /** PhoneSetupOut */
+        PhoneSetupOut: {
+            /**
+             * Sip Address
+             * @description Where phone providers send calls (host:port). None: this server can't be reached from the phone network yet
+             */
+            sip_address: string | null;
         };
         /** PlatformSettingsIn */
         PlatformSettingsIn: {
@@ -3903,6 +4117,31 @@ export interface components {
              * @default 1
              */
             speaking_rate: number;
+        };
+        /**
+         * When
+         * @description As the business's own clock shows it.
+         */
+        When: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * At
+             * Format: time
+             */
+            at: string;
+            /** Minutes */
+            minutes: number;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Staff
+             * @default
+             */
+            staff: string;
         };
         /**
          * Workflow
@@ -5688,6 +5927,94 @@ export interface operations {
             };
         };
     };
+    list_caller_messages_api_v1_messages_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                status?: ("new" | "done") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_CallerMessageOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    caller_message_summary_api_v1_messages_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallerMessageSummary"];
+                };
+            };
+        };
+    };
+    update_caller_message_api_v1_messages__message_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallerMessageUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallerMessageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     call_analytics_api_v1_analytics_calls_get: {
         parameters: {
             query?: {
@@ -5784,6 +6111,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    phone_setup_api_v1_phone_setup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneSetupOut"];
                 };
             };
         };
@@ -6798,6 +7145,8 @@ export interface operations {
             query?: {
                 from?: string | null;
                 days?: number;
+                /** @description Made on this call, any date */
+                call_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -6812,6 +7161,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookingOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_booking_api_v1_bookings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingOut"];
                 };
             };
             /** @description Validation Error */
@@ -6874,6 +7256,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageOut"][];
+                };
+            };
+        };
+    };
+    move_booking_api_v1_bookings__booking_id__move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["When"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

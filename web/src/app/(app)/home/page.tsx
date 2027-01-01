@@ -1,18 +1,21 @@
 "use client";
 
-import { ArrowRight, BookOpen, Bot, CalendarCheck, Check, Phone, PhoneCall, PhoneIncoming } from "lucide-react";
+import { ArrowRight, BookOpen, Bot, CalendarCheck, Check, MessageSquare, Phone, PhoneCall, PhoneIncoming } from "lucide-react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AgentAvatar } from "@/components/brand/agent-avatar";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, PageHeader, Skeleton, StatCard } from "@/components/ui/card";
 import { useKnowledgeBases, usePhoneNumbers } from "@/features/agents/api";
+import { LIVE_LABEL, useLiveState } from "@/features/agents/live";
 import { useAgents, useOrgKey } from "@/features/agents/queries";
 import { percent, useCallAnalytics } from "@/features/analytics/api";
 import { useMe } from "@/features/auth/session";
+import { useMessageSummary } from "@/features/messages/api";
 import { AllowanceNotice, UsageCard } from "@/features/usage/usage-card";
 import { api, unwrap } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
+import { callName } from "@/lib/names";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -51,11 +54,13 @@ export default function HomePage() {
   const numbers = usePhoneNumbers();
   const kbs = useKnowledgeBases();
   const bookings = useBookingsToday();
+  const stateOf = useLiveState();
+  const unread = useMessageSummary().data?.new ?? 0;
 
   // Today in the business's own time zone, real callers only.
   const today = useCallAnalytics(1).data?.totals;
   const liveAgents = (agents.data?.data ?? []).filter((a) => a.published_version_id);
-  const bookingsToday = (bookings.data ?? []).filter((b) => b.status === "confirmed");
+  const bookingsToday = (bookings.data ?? []).filter((b) => b.status === "confirmed" && b.source !== "block");
 
   const steps = [
     { done: (agents.data?.data.length ?? 0) > 0, label: "Create your agent", href: "/agents/new" },
@@ -65,7 +70,8 @@ export default function HomePage() {
     { done: (numbers.data?.data.length ?? 0) > 0, label: "Connect your phone number", href: "/phone-numbers" },
   ];
   const remaining = steps.filter((s) => !s.done).length;
-  const firstName = (me?.full_name ?? "").split(" ")[0];
+  const firstName = callName(me?.full_name ?? "");
+  const answering = (agents.data?.data ?? []).filter((a) => stateOf(a) === "answering");
 
   return (
     <div className="space-y-8">
@@ -73,9 +79,13 @@ export default function HomePage() {
         eyebrow={new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
         title={`${greeting()}${firstName ? `, ${firstName}` : ""}`}
         description={
-          liveAgents.length
-            ? `${liveAgents.length} agent${liveAgents.length > 1 ? "s are" : " is"} answering your calls.`
-            : "Your AI receptionist isn't live yet. Finish setting it up below."
+          answering.length
+            ? `${answering.length} agent${answering.length > 1 ? "s are" : " is"} answering your calls.`
+            : numbers.isLoading
+              ? "\u00a0"
+              : liveAgents.length
+                ? "Your agent is published, but callers can't reach it yet: no phone number is connected."
+                : "Your AI receptionist isn't live yet. Finish setting it up below."
         }
         actions={
           <Link href="/agents/new">
@@ -85,6 +95,21 @@ export default function HomePage() {
       />
 
       <AllowanceNotice />
+      {unread > 0 && (
+        <Link
+          href="/messages"
+          className="flex items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft px-5 py-4 text-sm hover:brightness-98"
+        >
+          <MessageSquare className="size-5 text-accent" aria-hidden />
+          <span className="flex-1">
+            <span className="font-semibold">
+              {unread} new message{unread > 1 ? "s" : ""} from callers
+            </span>
+            <span className="block text-muted">They expect to hear back.</span>
+          </span>
+          <ArrowRight className="size-4 text-muted" aria-hidden />
+        </Link>
+      )}
 
       <section aria-label="Today" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -95,7 +120,7 @@ export default function HomePage() {
         />
         <StatCard label="Passed to a person" value={today?.transferred ?? "-"} hint="Transferred when callers asked" icon={<PhoneCall className="size-5" />} />
         <StatCard label="Bookings today" value={bookingsToday.length} hint={bookingsToday[0] ? `Next: ${bookingsToday[0].customer_name}` : "No bookings yet"} icon={<CalendarCheck className="size-5" />} />
-        <StatCard label="Agents live" value={liveAgents.length} hint={`${agents.data?.data.length ?? 0} in total`} icon={<Bot className="size-5" />} />
+        <StatCard label="Agents answering calls" value={answering.length} hint={`${agents.data?.data.length ?? 0} in total`} icon={<Bot className="size-5" />} />
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
@@ -192,9 +217,17 @@ export default function HomePage() {
                 {agents.data.data.slice(0, 5).map((a) => (
                   <li key={a.id}>
                     <Link href={`/agents/${a.id}`} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2">
-                      <AgentAvatar id={a.id} name={a.name} size="sm" live={Boolean(a.published_version_id)} />
+                      <AgentAvatar id={a.id} name={a.name} size="sm" live={stateOf(a) === "answering"} />
                       <span className="flex-1 truncate text-sm font-medium">{a.name}</span>
-                      {a.published_version_id ? <Badge tone="success" dot>Live</Badge> : <Badge>Draft</Badge>}
+                      {stateOf(a) === "answering" ? (
+                        <Badge tone="success" dot>
+                          {LIVE_LABEL.answering}
+                        </Badge>
+                      ) : (
+                        <Badge tone={a.published_version_id ? "warning" : "neutral"}>
+                          {a.published_version_id ? "No number yet" : "Draft"}
+                        </Badge>
+                      )}
                     </Link>
                   </li>
                 ))}

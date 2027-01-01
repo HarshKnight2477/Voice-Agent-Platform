@@ -28,7 +28,7 @@ export function BrandPanel() {
         <h2 className="mt-3 font-display text-4xl leading-tight font-semibold">
           Every call answered, every booking made.
         </h2>
-        <p className="mt-3 text-nav-muted">{BRAND.tagline} In English and Hindi, day and night.</p>
+        <p className="mt-3 text-nav-muted">{BRAND.tagline} Day and night.</p>
         <ol className="mt-8 space-y-3" aria-label="Example call">
           {EXCHANGE.map((line, i) => (
             <li key={i} className={line.who === "agent" ? "flex items-end gap-2" : "flex justify-end"}>

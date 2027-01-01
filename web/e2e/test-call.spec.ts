@@ -38,6 +38,8 @@ test("a test call connects and shows the agent's greeting as captions", async ({
   await page.getByLabel("Result").selectOption("");
   await page.getByRole("link", { name: /Test call/ }).first().click();
   await expect(page.getByRole("heading", { name: "Test call", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What happened" })).toBeVisible();
+  await page.getByText("Technical details").click();
   await expect(page.getByText("Greeting played")).toBeVisible();
   await expect(page.getByText(/AI assistant/).first()).toBeVisible();
   // What the call used, worked out when it ended; the local stack costs nothing.

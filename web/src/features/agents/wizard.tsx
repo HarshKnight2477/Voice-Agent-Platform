@@ -16,6 +16,7 @@ import {
   usePublish,
   useSaveDraft,
 } from "@/features/agents/api";
+import { BookingPeople, PEOPLE } from "@/features/agents/booking-people";
 import { useOrgKey, useTemplates } from "@/features/agents/queries";
 import {
   BusinessSection,
@@ -74,6 +75,7 @@ export function Wizard({ agentId }: { agentId: string }) {
   const draft = useDraft(agentId);
   const templates = useTemplates();
   const save = useSaveDraft(agentId);
+  const numbers = usePhoneNumbers();
   const [config, setConfig] = useState<AgentConfig | null>(null);
   const [revision, setRevision] = useState(0);
   const [dirty, setDirty] = useState(false);
@@ -127,10 +129,28 @@ export function Wizard({ agentId }: { agentId: string }) {
   }
 
   const template = templates.data?.find((t) => t.key === agent.data.template_key);
+  const people = PEOPLE[agent.data.template_key ?? ""];
   const props: SectionProps = { config, update, advanced };
+  const openDays = Object.values(config.business.hours ?? {}).filter((ranges) => ranges?.length).length;
+  const answers = (numbers.data?.data ?? []).filter((n) => n.agent_id === agentId);
+  // Steps that leave the agent unable to do its job when skipped. The others are fine as they are.
+  const missing: Partial<Record<string, string>> = {
+    ...(openDays === 0 && { business: "Opening hours aren't set: the agent says you're closed every day" }),
+    ...(!config.voice.voice_id && { voice: "No voice picked: the agent uses the standard one" }),
+    ...(!config.knowledge_base_ids?.length && {
+      knowledge: "No documents: it can't answer questions about prices, services or parking",
+    }),
+    ...(!answers.length && { phone: "No phone number: nobody can call it yet" }),
+    ...(!(tested && tested.revision === revision) && { test: "This version hasn't been tried in a test call" }),
+  };
   const current = STEPS[step];
   const body: Record<string, ReactNode> = {
-    business: <BusinessSection {...props} />,
+    business: (
+      <div className="space-y-6">
+        <BusinessSection {...props} />
+        {people && <BookingPeople people={people} />}
+      </div>
+    ),
     purpose: <PurposeSection {...props} />,
     personality: <PersonalitySection {...props} />,
     voice: <VoiceSection {...props} />,
@@ -158,6 +178,8 @@ export function Wizard({ agentId }: { agentId: string }) {
     ),
     publish: (
       <PublishStep
+        missing={STEPS.flatMap((s, i) => (missing[s.key] ? [{ step: i, text: missing[s.key]! }] : []))}
+        goTo={go}
         agentId={agentId}
         beforePublish={persist}
         revision={revision}
@@ -197,14 +219,16 @@ export function Wizard({ agentId }: { agentId: string }) {
                   <span
                     className={cn(
                       "flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
-                      i < step && "bg-success text-white",
+                      i < step && !missing[s.key] && "bg-success text-white",
+                      i < step && missing[s.key] && "bg-warning/15 text-warning",
                       i === step && "bg-primary text-primary-fg",
                       i > step && "border border-border",
                     )}
                   >
-                    {i < step ? <Check className="size-3" aria-hidden /> : i + 1}
+                    {i >= step ? i + 1 : missing[s.key] ? "!" : <Check className="size-3" aria-hidden />}
                   </span>
                   {s.title}
+                  {i < step && missing[s.key] && <span className="sr-only"> (not finished)</span>}
                 </button>
               </li>
             ))}
@@ -363,12 +387,16 @@ function TestStep({
 // ---------------------------------------------------------------- 11. Publish
 
 function PublishStep({
+  missing,
+  goTo,
   agentId,
   beforePublish,
   revision,
   tested,
   onDone,
 }: {
+  missing: { step: number; text: string }[];
+  goTo: (step: number) => void;
   agentId: string;
   beforePublish: () => Promise<boolean>;
   revision: number;
@@ -396,6 +424,22 @@ function PublishStep({
 
   return (
     <div className="space-y-5">
+      {missing.length > 0 && (
+        <div className="rounded-xl border border-warning/30 bg-warning/8 p-4 text-sm">
+          <p className="font-medium">Worth finishing first</p>
+          <ul className="mt-2 space-y-1.5">
+            {missing.map((m) => (
+              <li key={m.step} className="flex flex-wrap items-center justify-between gap-x-4">
+                <span>{m.text}.</span>
+                <button type="button" className="font-medium text-primary hover:underline" onClick={() => goTo(m.step)}>
+                  Go to {STEPS[m.step]!.title.toLowerCase()}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-muted">You can publish anyway and finish these later.</p>
+        </div>
+      )}
       <div className="rounded-xl bg-primary-soft p-4 text-sm">
         <p className="font-medium text-primary">What happens when you publish</p>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">

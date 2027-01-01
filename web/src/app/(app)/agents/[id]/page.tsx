@@ -30,6 +30,7 @@ import { useTestRuns } from "@/features/agent-tests/api";
 import { TestsPanel } from "@/features/agent-tests/tests-panel";
 import { TestCall } from "@/features/agents/test-call";
 import { WorkflowsSection } from "@/features/agents/workflows-section";
+import { LIVE_LABEL, useLiveState } from "@/features/agents/live";
 import { useTemplates } from "@/features/agents/queries";
 import { can, useMe } from "@/features/auth/session";
 import { ApiError } from "@/lib/api/client";
@@ -41,12 +42,14 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
   const { id } = use(params);
   const agent = useAgent(id);
   const templates = useTemplates();
+  const stateOf = useLiveState();
   const [tab, setTab] = useState<Tab>("Overview");
 
   if (agent.isLoading) return <Skeleton className="h-40" />;
   if (!agent.data) return <Alert>This agent couldn&apos;t be found.</Alert>;
   const a = agent.data;
   const live = Boolean(a.published_version_id);
+  const state = stateOf(a);
   const template = templates.data?.find((t) => t.key === a.template_key);
 
   return (
@@ -55,17 +58,13 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
         <ArrowLeft className="size-4" aria-hidden /> All agents
       </Link>
       <Card className="flex flex-wrap items-center gap-5 p-6">
-        <AgentAvatar id={a.id} name={a.name} size="lg" live={live} />
+        <AgentAvatar id={a.id} name={a.name} size="lg" live={state === "answering"} />
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-3xl font-semibold tracking-tight break-words">{a.name}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
-            {live ? (
-              <Badge tone="success" dot>
-                Answering calls
-              </Badge>
-            ) : (
-              <Badge>Not live yet</Badge>
-            )}
+            <Badge tone={state === "answering" ? "success" : live ? "warning" : "neutral"} dot={state === "answering"}>
+              {LIVE_LABEL[state]}
+            </Badge>
             <span>{template?.name ?? "Custom agent"}</span>
           </p>
         </div>
@@ -78,6 +77,15 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
           </Link>
         </div>
       </Card>
+      {state === "published" && (
+        <Alert tone="warning">
+          Nobody can call this agent yet.{" "}
+          <Link href="/phone-numbers" className="font-medium underline">
+            Connect a phone number
+          </Link>{" "}
+          and let this agent answer it. Until then you can talk to it with Test call.
+        </Alert>
+      )}
       <Tabs tabs={TABS} value={tab} onChange={setTab} label="Agent" />
       <div role="tabpanel">
         {tab === "Overview" && <Versions agentId={id} publishedId={a.published_version_id ?? null} />}

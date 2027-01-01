@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card, EmptyState, PageHeader, Skeleton, Tabs } from "@/components/ui/card";
 import { can, useMe } from "@/features/auth/session";
 import { problemText, useBookings, useSentMessages, type Booking } from "@/features/integrations/api";
+import { AddBooking, MoveBooking } from "@/features/bookings/booking-form";
 import { DayCalendar } from "@/features/bookings/day-calendar";
 import { useOrgKey } from "@/features/agents/queries";
 import { api, unwrap } from "@/lib/api/client";
@@ -34,6 +35,7 @@ export default function BookingsPage() {
   const { data: me } = useMe();
   const [view, setView] = useState<(typeof VIEWS)[number]>("Calendar");
   const [range, setRange] = useState<Range>("Next 7 days");
+  const [adding, setAdding] = useState<"booking" | "block" | null>(null);
   const from = useMemo(() => startOfToday().toISOString(), []);
   const days = RANGES[range];
   const bookings = useBookings(from, days);
@@ -48,20 +50,32 @@ export default function BookingsPage() {
     }
     return [...out.entries()];
   }, [bookings.data]);
-  const confirmed = (bookings.data ?? []).filter((b) => b.status === "confirmed");
+  const confirmed = (bookings.data ?? []).filter((b) => b.status === "confirmed" && b.source !== "block");
   const guests = confirmed.reduce((n, b) => n + (b.kind === "reservation" ? b.party_size : 0), 0);
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Bookings"
-        description="Reservations and appointments your agents made, and the confirmations they sent."
+        description="What your agents and your team booked, and the confirmations sent."
         actions={
-          <Link href="/integrations">
-            <Button variant="secondary">Booking settings</Button>
-          </Link>
+          <>
+            <Link href="/integrations">
+              <Button variant="ghost">Booking settings</Button>
+            </Link>
+            {canCancel && (
+              <>
+                <Button variant="secondary" onClick={() => setAdding("block")}>
+                  Block time
+                </Button>
+                <Button onClick={() => setAdding("booking")}>Add booking</Button>
+              </>
+            )}
+          </>
         }
       />
+
+      {adding && <AddBooking key={adding} mode={adding} onDone={() => setAdding(null)} />}
 
       <Tabs tabs={VIEWS} value={view} onChange={setView} label="View" />
       {view === "Calendar" && <DayCalendar />}
@@ -144,12 +158,17 @@ function BookingRow({ booking: b, canCancel }: { booking: Booking; canCancel: bo
   const org = useOrgKey();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const block = b.source === "block";
   const [note, setNote] = useState<{ tone: "danger" | "warning"; text: string } | null>(null);
   const cancelled = b.status === "cancelled";
   const time = (d: string) => new Date(d).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
   async function cancel() {
-    if (!window.confirm(`Cancel ${b.customer_name}'s booking at ${time(b.starts_at)}? The caller isn't told automatically.`)) return;
+    const question = block
+      ? `Free the time at ${time(b.starts_at)} again?`
+      : `Cancel ${b.customer_name}'s booking at ${time(b.starts_at)}? The caller isn't told automatically.`;
+    if (!window.confirm(question)) return;
     setBusy(true);
     setNote(null);
     try {
@@ -173,7 +192,12 @@ function BookingRow({ booking: b, canCancel }: { booking: Booking; canCancel: bo
       <span className="min-w-0 flex-1">
         <span className={`block font-medium ${cancelled ? "text-muted" : ""}`}>{b.customer_name}</span>
         <span className="flex flex-wrap items-center gap-x-3 text-xs text-muted">
-          {b.kind === "reservation" ? (
+          {block ? (
+            <span>
+              Blocked until {time(b.ends_at)}
+              {b.staff ? ` · ${b.staff}` : " · everybody"}
+            </span>
+          ) : b.kind === "reservation" ? (
             <span className="inline-flex items-center gap-1">
               <Users className="size-3.5" aria-hidden /> Table for {b.party_size}
             </span>
@@ -188,8 +212,8 @@ function BookingRow({ booking: b, canCancel }: { booking: Booking; canCancel: bo
               <Phone className="size-3.5" aria-hidden /> {b.customer_phone}
             </a>
           )}
-          <span>Ref {b.reference}</span>
-          <span>{b.source === "call" ? "Booked on a call" : `Added via ${b.source}`}</span>
+          {!block && <span>Ref {b.reference}</span>}
+          {!block && <span>{b.source === "call" ? "Booked on a call" : "Added by your team"}</span>}
         </span>
         {note && (
           <span className="mt-2 block">
@@ -198,13 +222,27 @@ function BookingRow({ booking: b, canCancel }: { booking: Booking; canCancel: bo
         )}
       </span>
       <span className="flex items-center gap-2">
-        {cancelled ? <Badge>Cancelled</Badge> : <Badge tone="success" dot>Confirmed</Badge>}
+        {cancelled ? (
+          <Badge>{block ? "Freed" : "Cancelled"}</Badge>
+        ) : block ? (
+          <Badge>Blocked</Badge>
+        ) : (
+          <Badge tone="success" dot>
+            Confirmed
+          </Badge>
+        )}
+        {canCancel && !cancelled && (
+          <Button size="sm" variant="ghost" onClick={() => setMoving((m) => !m)}>
+            Move
+          </Button>
+        )}
         {canCancel && !cancelled && (
           <Button size="sm" variant="ghost" className="text-danger" loading={busy} onClick={cancel}>
-            Cancel
+            {block ? "Free" : "Cancel"}
           </Button>
         )}
       </span>
+      {moving && !cancelled && <MoveBooking booking={b} onDone={() => setMoving(false)} />}
     </li>
   );
 }

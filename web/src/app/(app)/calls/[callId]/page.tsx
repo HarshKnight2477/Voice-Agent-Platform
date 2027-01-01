@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bot, Cog, Download, User, Wrench } from "lucide-react";
+import { ArrowLeft, Bot, Cog, Download, Phone, User, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Alert, Badge, Card, PageHeader, Skeleton, StatCard } from "@/components/ui/card";
@@ -22,6 +22,7 @@ import {
   useOrgTimezone,
   useRecording,
 } from "@/features/calls/api";
+import { useBookingOfCall } from "@/features/integrations/api";
 import { cn } from "@/lib/cn";
 
 const END_REASON: Record<string, string> = {
@@ -162,7 +163,22 @@ export default function CallInspectorPage() {
         </Alert>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <WhatHappened call={c} who={who ?? null} tz={tz} />
+
+      {canListen && <Recording state={recording.data} loading={recording.isLoading} canDownload={can(me, "recordings.download")} />}
+
+      {!c.details_deleted_at && (
+        <Card>
+          <h2 className="mb-4 font-display text-lg font-semibold">What was said</h2>
+          <Timeline call={c} tz={tz} technical={false} />
+        </Card>
+      )}
+
+      <details className="group space-y-6">
+        <summary className="cursor-pointer text-sm font-medium text-muted hover:text-text">
+          Technical details: speed, AI usage and every step
+        </summary>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Duration" value={formatDuration(c.duration_seconds)} hint={`${c.turns} caller turns`} />
         <StatCard
           label="Agent response"
@@ -181,13 +197,11 @@ export default function CallInspectorPage() {
         )}
       </div>
 
-      {canListen && <Recording state={recording.data} loading={recording.isLoading} canDownload={can(me, "recordings.download")} />}
-
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         {!c.details_deleted_at && (
           <Card>
-            <h2 className="mb-4 font-display text-lg font-semibold">Conversation and timeline</h2>
-            <Timeline call={c} tz={tz} />
+            <h2 className="mb-4 font-display text-lg font-semibold">Timeline</h2>
+            <Timeline call={c} tz={tz} technical />
           </Card>
         )}
         <div className="space-y-6">
@@ -218,7 +232,71 @@ export default function CallInspectorPage() {
         <Usage call={c} />
         </div>
       </div>
+      </details>
     </div>
+  );
+}
+
+const SUMMARY: Record<string, string> = {
+  task_completed: "The agent did what the caller asked for.",
+  message_taken: "The agent took a message. The caller expects to hear back.",
+  transferred: "The agent put the caller through to a person.",
+  answered: "The agent answered the caller's questions.",
+  no_conversation: "The caller didn't say anything the agent could act on.",
+};
+
+/** What the owner needs to know, before any transcript: the result and what to do next. */
+function WhatHappened({ call: c, who, tz }: { call: CallDetail; who: string | null; tz?: string }) {
+  const has = (type: string) => c.timeline.some((e) => e.type === type);
+  const booking = useBookingOfCall(c.id);
+  const urgent = has("emergency_advice");
+  const notConnected = has("transfer_failed") && c.outcome !== "transferred";
+  const failed = c.status === "failed";
+  const going = c.status === "created" || c.status === "in_progress";
+  const callBack = who && c.direction !== "test" && (urgent || notConnected || failed || c.outcome === "message_taken");
+  return (
+    <Card className="space-y-3">
+      <h2 className="font-display text-lg font-semibold">What happened</h2>
+      {urgent && (
+        <Alert>The caller described what sounds like an emergency. The agent told them to call the emergency number.</Alert>
+      )}
+      {notConnected && <Alert tone="warning">The caller asked for a person, but nobody could be reached.</Alert>}
+      <p className="text-sm">
+        {going
+          ? "This call is still going."
+          : failed
+            ? `${(c.end_reason && END_REASON[c.end_reason]) ?? "The call was cut short"}.`
+            : urgent
+              ? "Read what was said, and call them if you can."
+              : (SUMMARY[c.outcome ?? ""] ?? "The call ended.")}{" "}
+        {!going && <span className="text-muted">It lasted {formatDuration(c.duration_seconds)}.</span>}
+      </p>
+      {booking && (
+        <p className="text-sm">
+          <span className="font-medium">{booking.status === "cancelled" ? "Booked, then cancelled:" : "Booked:"}</span> {booking.customer_name},{" "}
+          {formatWhen(booking.starts_at, tz)}
+          {booking.staff && ` with ${booking.staff}`}
+          {booking.kind === "reservation" && `, table for ${booking.party_size}`}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-4 text-sm">
+        {who && c.direction !== "test" && (
+          <a className={cn("inline-flex items-center gap-1.5 hover:underline", callBack ? "font-semibold text-primary" : "text-muted")} href={`tel:${who}`}>
+            <Phone className="size-4" aria-hidden /> {callBack ? `Call ${who} back` : who}
+          </a>
+        )}
+        {c.outcome === "message_taken" && (
+          <Link href="/messages" className="font-medium text-primary hover:underline">
+            Read the message
+          </Link>
+        )}
+        {booking && (
+          <Link href="/bookings" className="font-medium text-primary hover:underline">
+            See your bookings
+          </Link>
+        )}
+      </div>
+    </Card>
   );
 }
 
@@ -285,12 +363,12 @@ function Recording({
   );
 }
 
-function Timeline({ call: c, tz }: { call: CallDetail; tz?: string }) {
+function Timeline({ call: c, tz, technical }: { call: CallDetail; tz?: string; technical: boolean }) {
   const items: Item[] = [
     ...(c.transcript ?? []).map(
       (t): Item => ({ kind: "line", key: `l${t.seq}`, at: t.at, seq: t.seq, role: t.role, text: t.text, latency: t.latency_ms }),
     ),
-    ...c.timeline.map((e): Item => ({ kind: "event", key: `e${e.seq}`, at: e.at, seq: e.seq, type: e.type, data: e.data })),
+    ...(technical ? c.timeline : []).map((e): Item => ({ kind: "event", key: `e${e.seq}`, at: e.at, seq: e.seq, type: e.type, data: e.data })),
   ].sort((a, b) => a.at.localeCompare(b.at) || rank(a) - rank(b) || a.seq - b.seq);
 
   return (
@@ -313,7 +391,7 @@ function Timeline({ call: c, tz }: { call: CallDetail; tz?: string }) {
                   <p className="whitespace-pre-wrap">{it.text}</p>
                   <p className="mt-1 text-xs text-muted">
                     {agent ? "Agent" : "Caller"} · {formatClock(it.at, tz)}
-                    {agent && it.latency != null && it.latency > 0 ? ` · reply ready in ${ms(it.latency)}` : ""}
+                    {technical && agent && it.latency != null && it.latency > 0 ? ` · reply ready in ${ms(it.latency)}` : ""}
                   </p>
                 </div>
               </li>

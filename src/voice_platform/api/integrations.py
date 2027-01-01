@@ -443,16 +443,17 @@ async def list_bookings(
     ctx: AuthContext = require(Permission.CALLS_READ),
     start: Annotated[datetime | None, Query(alias="from")] = None,
     days: Annotated[int, Query(ge=1, le=92)] = 14,
+    call_id: Annotated[uuid.UUID | None, Query(description="Made on this call, any date")] = None,
 ) -> list[BookingOut]:
     begin = start or datetime.now(UTC) - timedelta(hours=12)
+    which = (
+        (Booking.call_id == str(call_id),)
+        if call_id
+        else (Booking.starts_at >= begin, Booking.starts_at < begin + timedelta(days=days))
+    )
     async with tenant_transaction(sm, org_id=ctx.organization_id, user_id=ctx.user_id) as s:
         rows = list(
-            await s.scalars(
-                select(Booking)
-                .where(Booking.starts_at >= begin, Booking.starts_at < begin + timedelta(days=days))
-                .order_by(Booking.starts_at)
-                .limit(1000)
-            )
+            await s.scalars(select(Booking).where(*which).order_by(Booking.starts_at).limit(1000))
         )
     return [booking_out(b) for b in rows]
 

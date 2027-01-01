@@ -49,6 +49,15 @@ export function useBookings(fromIso: string, days: number) {
   });
 }
 
+/** The booking made on a call, if there was one. */
+export function useBookingOfCall(callId: string): Booking | undefined {
+  const org = useOrgKey();
+  return useQuery({
+    queryKey: [org, "bookings", "of-call", callId],
+    queryFn: async () => unwrap(await api.GET("/api/v1/bookings", { params: { query: { call_id: callId } } })),
+  }).data?.[0];
+}
+
 /** Who can be booked, holidays and the business's time zone, for the calendar view. */
 export function useBookingCalendar() {
   const org = useOrgKey();
