@@ -297,7 +297,7 @@ IN_TIME = (  # made before the calls, because these must be said at an exact mom
     "two one zero.",
 )
 EIGHT = r"\b(8|eight|20)\b"
-TEN = r"\b(10|ten)\b"
+TEN = r"\b(10|ten)( ?am)?\b"
 
 
 async def questions(c: Caller) -> None:
@@ -386,6 +386,28 @@ async def over_greeting(c: Caller) -> None:
     _, end = await c.say(SUNDAY)
     await c.agent_finishes(quiet=7)
     await c.expect(end, TEN)
+
+
+async def stops_greeting(c: Caller) -> None:
+    """The caller talks over the greeting: the agent stops and answers."""
+    at = await c.agent_speaks(c.joined)
+    if at is None:
+        raise Problem("no greeting")
+    await asyncio.sleep(0.5)
+    began, ended = await c.say(SUNDAY)
+    await asyncio.sleep(0.5)
+    stopped = c.stopped(began)
+    if stopped is None or stopped > ended + 0.3:
+        raise Problem("the greeting went on over the caller")
+    c.measure("stops talking", stopped - began)
+    answer = await c.agent_speaks(ended + 0.3)
+    if answer is None:
+        raise Problem("no reply")
+    c.measure("reply", answer - ended)
+    await c.agent_finishes()
+    said = await c.expect(ended, TEN)
+    if not re.search("assistant|AI", said):
+        raise Problem(f"cut off before saying it is an AI, and never said it: {said!r}")
 
 
 async def thinks(c: Caller) -> None:
@@ -514,6 +536,7 @@ SCENARIOS: dict[str, Callable[[Caller], Awaitable[None]]] = {
     "okay": okay,
     "coughs": coughs,
     "over_greeting": over_greeting,
+    "stops_greeting": stops_greeting,
     "thinks": thinks,
     "reads_number": reads_number,
     "silent": silent,

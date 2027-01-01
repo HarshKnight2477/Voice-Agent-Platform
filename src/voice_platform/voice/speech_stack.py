@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 # LiveKit plugins must be imported on the main thread at startup, never inside a job.
+from livekit.agents import tokenize, tts
 from livekit.plugins import openai
 
 from voice_platform.agents.config_schema import AgentConfig
@@ -37,7 +38,19 @@ def build_stt(settings: Settings, config: AgentConfig, service: OnlineService | 
     )
 
 
+def sentences() -> tokenize.SentenceTokenizer:
+    """Each sentence is spoken as soon as it is ready, so the first one must be short. LiveKit's
+    default takes "8 am to 8 pm. Tuesday: 8 am to 8 pm. ..." for one sentence, and a caller who
+    asks for the opening hours waits until all of it has been turned into sound."""
+    return tokenize.basic.SentenceTokenizer(retain_format=True)
+
+
 def build_tts(settings: Settings, config: AgentConfig, service: OnlineService | None = None) -> Any:
+    voice = _build_voice(settings, config, service)
+    return tts.StreamAdapter(tts=voice, sentence_tokenizer=sentences())
+
+
+def _build_voice(settings: Settings, config: AgentConfig, service: OnlineService | None) -> Any:
     wanted = config.voice.voice_id or settings.local_tts_voice
     voice = pick_voice(voices_for(service), wanted, config.language)
     if service is not None:

@@ -290,7 +290,7 @@ The test call worked but sounded forced, and background noise was taken as speec
   (subtitle phrases like "Thanks for watching", bracket tags, punctuation only, a lone "you",
   repetition loops). Short real answers ("Yes", "Two", "Thank you") are kept. Silero VAD is
   stricter and configurable: `VAD_ACTIVATION_THRESHOLD` (0.6), `VAD_MIN_SPEECH_SECONDS` (0.2),
-  `VAD_MIN_SILENCE_SECONDS` (0.55).
+  `VAD_MIN_SILENCE_SECONDS` (0.55; 0.45 since 9.5).
 - **Better speech model.** Local STT default is now `Systran/faster-distil-whisper-small.en`
   (base.en invented words from noise). Hosted setups swap the provider through env as before.
 - **Natural wording.** The greeting says hello first, then the AI and recording notices, then
@@ -909,3 +909,30 @@ sign-up, and the website called that "switched off". Both fixed.
 
 **Limits**: this PC must be on. Voice calls over the internet need LiveKit Cloud keys. No emails are
 sent. Vercel takes uploads up to 4.5 MB, and its free plan is for non-commercial use.
+
+## Phase 9.5: slow replies and interruptions
+From a real test call on the website: "Stop" during the greeting was ignored, and the first answer
+took 15 s and was an apology.
+
+**Causes and fixes**
+- **The AI model wasn't loaded.** The first call loaded it, which took 46 to 70 s here, longer than
+  the 15 s a reply may take. Loading also kept the PC so busy that speech was noticed up to 4 s
+  late. `voice/keep_ready.py` now loads the model, document search and voices before
+  `go_online.py` says "Online", and touches them every 10 minutes (Ollama drops a model after 30).
+- **The greeting and "are you still there?" couldn't be interrupted.** They can now. A recording
+  notice is still said in full. If the AI notice was cut off, the next reply starts with it.
+- **The agent talked on over a caller who had cut in**, when speech-to-text took over 2 s. The
+  pause now lasts as long as speech-to-text needs in this call (1.5 to 6 s).
+- **0.1 s less per reply:** end of speech after 0.45 s of silence instead of 0.55 s. 0.35 s was
+  tried and split sentences at a comma.
+- **Long answers started late.** "Monday: 8 am to 8 pm. Tuesday: ..." counted as one sentence and was
+  turned into sound in one go (4.6 s before the first word). Each day is now its own sentence.
+- The model reads its instructions during the greeting, not on the first question.
+
+**Limits that remain**
+- About 3 s from the caller's last word to the answer when nothing else is running, about 4 s with
+  a game open: speech-to-text 1.2 s, voice 0.5 to 1.6 s, model 0.7 s, all on this PC. Below that needs
+  online speech services (AI services page) or a stronger computer.
+- On a loudspeaker without echo cancelling the agent can still take its own voice for the caller.
+  Browsers cancel echo; the test call has none.
+- After "uh-huh" the agent pauses for about 3 s before it carries on.

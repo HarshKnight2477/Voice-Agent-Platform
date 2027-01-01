@@ -174,8 +174,15 @@ class OllamaLLMProvider:
             latency_ms=latency_ms,
         )
 
-    async def warm_up(self, tier: str = "balanced") -> None:
-        """Load the model into GPU memory so the first caller doesn't wait for it."""
+    async def warm_up(self, request: LLMRequest | None = None, tier: str = "balanced") -> None:
+        """Load the model into GPU memory so the first caller doesn't wait for it. With a
+        request, also read its instructions: Ollama keeps them for the next request that
+        starts the same way."""
+        if request is not None:
+            body = self.build_body(request)
+            body["options"]["num_predict"] = 1
+            await self._client.post("/api/chat", json=body, timeout=180.0)
+            return
         model = resolve_model(self._settings, tier)  # type: ignore[arg-type]
         await self._client.post(
             "/api/generate",

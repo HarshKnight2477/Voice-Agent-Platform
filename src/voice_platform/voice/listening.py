@@ -70,6 +70,15 @@ def is_echo(said: str, spoken: str, *, overlapping: bool = True) -> bool:
     heard, own = words(said), words(spoken)
     if len(heard) >= (2 if overlapping else 6) and f" {' '.join(heard)} " in f" {' '.join(own)} ":
         return True
+    # Its last word may be cut short: "thanks for calling sun" of "... Sunrise Cafe".
+    if overlapping and len(heard) >= 4 and f" {' '.join(heard)}" in f" {' '.join(own)}":
+        return True
+    # Speech-to-text drops a word here and there: "here are opening hours". Not with numbers in
+    # it: "3 pm Thursday" is a caller choosing one of the times being read out.
+    if overlapping and len(heard) >= 4 and not any(c.isdigit() for w in heard for c in w):
+        rest = iter(own)
+        if all(w in rest for w in heard):
+            return True
     # Numbers are written differently by speech-to-text ("08:00", "8 o'clock").
     different = {w for w in heard if not any(c.isdigit() for c in w)}
     return len(different) >= (5 if overlapping else 7) and len(different & set(own)) >= 0.7 * len(

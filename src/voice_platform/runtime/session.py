@@ -387,10 +387,31 @@ class CallSession:
         )
         return found
 
+    def opening_request(self) -> LLMRequest:
+        """What the caller's first words will be sent with. A local model can read it while the
+        greeting plays, so the first answer doesn't wait for that."""
+        return self._request((Message(role="user", text="Hello"),))
+
+    def _request(self, messages: tuple[Message, ...]) -> LLMRequest:
+        llm_settings = self.config.advanced.llm
+        return LLMRequest(
+            system=build_system_prompt(
+                self.config,
+                self.identity.agent_name,
+                self.state,
+                self._clock(),
+                self._knowledge,
+                self._diary.facts() if self._diary is not None else "",
+            ),
+            messages=messages,
+            tier=llm_settings.model,  # type: ignore[arg-type]
+            effort=llm_settings.effort,
+            max_output_tokens=llm_settings.max_output_tokens,
+            tools=self._offered_tools(),
+        )
+
     async def _reason(self, metrics: TurnMetrics, events: list[dict[str, Any]]) -> str | None:
         """LLM <-> tools loop. Returns the text to say, or None after a failure."""
-        llm_settings = self.config.advanced.llm
-        tier: ModelTier = llm_settings.model  # type: ignore[assignment]
         promise: tuple[Message, ...] = ()
         for _ in range(self.config.limits.max_tool_iterations_per_turn + 1):
             await self._workflows.advance(self._tool_context(), events)
@@ -398,21 +419,7 @@ class CallSession:
             if fixed is not None and self.history[-1].role == "user":
                 self.history.append(Message(role="assistant", text=fixed))
                 return fixed
-            request = LLMRequest(
-                system=build_system_prompt(
-                    self.config,
-                    self.identity.agent_name,
-                    self.state,
-                    self._clock(),
-                    self._knowledge,
-                    self._diary.facts() if self._diary is not None else "",
-                ),
-                messages=(*trim_history(self.history), *promise),
-                tier=tier,
-                effort=llm_settings.effort,
-                max_output_tokens=llm_settings.max_output_tokens,
-                tools=self._offered_tools(),
-            )
+            request = self._request((*trim_history(self.history), *promise))
             response = await self._complete(request, metrics, events)
             if response is None:
                 return None

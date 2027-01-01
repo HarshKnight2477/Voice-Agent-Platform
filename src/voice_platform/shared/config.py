@@ -156,7 +156,8 @@ class Settings(BaseSettings):
     # counts, so taps, breaths and background noise don't start or interrupt a turn.
     vad_activation_threshold: float = Field(default=0.6, ge=0.3, le=0.95)
     vad_min_speech_seconds: float = Field(default=0.2, ge=0.05, le=1.0)
-    vad_min_silence_seconds: float = Field(default=0.55, ge=0.2, le=2.0)
+    # Every reply waits this long. A pause inside a sentence is caught by voice/listening.py.
+    vad_min_silence_seconds: float = Field(default=0.45, ge=0.2, le=2.0)
 
     # Account emails (verify email, reset password, invitations). "console" prints them, for
     # local development only; hosted environments send through an SMTP server.

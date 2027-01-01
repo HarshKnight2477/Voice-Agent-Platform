@@ -15,6 +15,7 @@ from voice_platform.voice.listening import (
     means_go_on,
     unfinished,
 )
+from voice_platform.voice.speech_stack import sentences
 
 
 @pytest.mark.parametrize(
@@ -66,6 +67,11 @@ def test_echo_of_the_agents_own_words() -> None:
     assert is_echo("free parking behind", reply)
     assert is_echo("We're open from 10 o'clock to 2 on Sunday there is free parking", reply)
     assert not is_echo("Is there anything for kids on Sunday?", reply)
+    assert is_echo("There is parking behind", reply)  # a word got lost on the way
+    assert is_echo("Thanks for calling Sun.", "Hi, thanks for calling Sunrise Cafe.")
+    assert not is_echo("How can I pay?", "Thanks for calling. How can I help?")
+    times = "I have 3 pm or 4:30 pm free on Thursday. Which suits you?"
+    assert not is_echo("3 pm on Thursday", times)  # chosen while the agent was still talking
     # Once the agent is quiet, repeating a few words is how people check what they heard.
     assert not is_echo("10 AM to 2 PM", reply, overlapping=False)
 
@@ -129,3 +135,15 @@ def test_a_quiet_line_is_never_touched() -> None:
     assert not gate.only_background()
     gate.active = True
     assert _play(gate, 10, 1) > 8
+
+
+async def test_opening_hours_are_spoken_day_by_day() -> None:
+    """One long "sentence" would keep the caller waiting until all of it is synthesised."""
+    stream = sentences().stream()
+    stream.push_text("Hours: Monday: 8 am to 8 pm. Tuesday: 8 am to 8 pm. Ask Dr. Rao at 4.30 pm.")
+    stream.end_input()
+    assert [part.token.strip() async for part in stream] == [
+        "Hours: Monday: 8 am to 8 pm.",
+        "Tuesday: 8 am to 8 pm.",
+        "Ask Dr. Rao at 4.30 pm.",
+    ]

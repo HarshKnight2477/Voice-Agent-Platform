@@ -14,7 +14,13 @@ from voice_platform.runtime.session import SAY_TRANSFER, CallSession, SessionIde
 from voice_platform.tools.builtin import BUILTIN_TOOLS
 from voice_platform.tools.gateway import ToolGateway
 from voice_platform.tools.registry import ToolRegistry
-from voice_platform.voice.livekit_worker import PlatformAgent
+from voice_platform.voice.livekit_worker import (
+    RESUME_AFTER,
+    PlatformAgent,
+    greeting_parts,
+    resume_after,
+    was_heard,
+)
 
 
 class FakeRecorder:
@@ -133,3 +139,43 @@ async def test_transfer_decision_is_handed_to_the_worker() -> None:
     assert out == [SAY_TRANSFER]
     assert agent.pending_action is not None
     assert agent.pending_action.action is TurnAction.TRANSFER
+
+
+def test_only_a_recording_notice_has_to_be_heard_out() -> None:
+    text = "Hi, this is Diner. I'm an AI assistant. This call is recorded. How can I help?"
+    assert greeting_parts(text, "") == ("", text)
+    fixed, rest = greeting_parts(text, "This call is recorded.")
+    assert fixed.endswith("This call is recorded.")
+    assert rest == "How can I help?"
+    # The notice was changed for speech and can't be found: nothing may be cut off.
+    assert greeting_parts(text, "This call is being taped.") == (text, "")
+
+
+def test_was_the_notice_heard_before_the_caller_cut_in() -> None:
+    text = "Hi, this is Diner. I'm an AI assistant. How can I help?"
+    assert not was_heard("I'm an AI assistant.", text, 1.0)
+    assert was_heard("I'm an AI assistant.", text, 4.0)
+    assert was_heard("Something the greeting never says.", text, 0.0)
+
+
+async def test_a_notice_the_caller_cut_off_comes_with_the_next_reply() -> None:
+    agent, recorder = make_agent(
+        [
+            LLMResponse(text="We open at nine.", stop_reason=StopReason.END),
+            LLMResponse(text="Until ten.", stop_reason=StopReason.END),
+        ]
+    )
+    agent.owed_notice = "I'm an AI assistant."
+    ctx = ctx_with("When do you open?")
+    assert await collect(agent, ctx) == ["I'm an AI assistant. We open at nine."]
+    ctx.add_message(role="user", content="And close?")
+    assert await collect(agent, ctx) == ["Until ten."]  # once
+    assert recorder.turns[0][1] == "I'm an AI assistant. We open at nine."
+
+
+def test_a_paused_sentence_waits_as_long_as_speech_to_text_needs() -> None:
+    assert resume_after([]) == RESUME_AFTER
+    assert resume_after([0.4, 0.5]) == 1.5  # a fast online service
+    assert resume_after([1.8, 2.8]) > 2.8  # a busy computer
+    assert resume_after([30.0]) == 6.0
+    assert resume_after([5.0, 1, 1, 1, 1, 1]) == 1.5  # an old slow one no longer counts

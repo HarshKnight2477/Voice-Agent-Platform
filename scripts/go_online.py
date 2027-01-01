@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SETTINGS = ROOT / ".env.online"
 FOR_VERCEL = ROOT / ".env.vercel"
 LOGS = ROOT / ".online"
+READY = LOGS / "models.ready"  # made by keep_ready once everything is loaded
 API = ["-m", "uvicorn", "voice_platform.api.main:create_app", "--factory", "--port"]
 LIVEKIT = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
 
@@ -137,6 +138,7 @@ def main() -> None:
         "worker": (["-m", "voice_platform.voice.livekit_worker", "start"], here),
     }
     LOGS.mkdir(exist_ok=True)
+    READY.unlink(missing_ok=True)
     running: dict[str, subprocess.Popen[bytes]] = {}
     try:
         for name, (command, env) in parts.items():
@@ -152,10 +154,24 @@ def main() -> None:
         for name, port, headers in (("api", 8000, {}), ("api-internet", 8100, secret)):
             if not wait_until_up(port, headers, running[name]):
                 sys.exit(f"{name} didn't start. See {LOGS / f'{name}.log'}")
+        print("Loading the AI model and voices (up to two minutes)...")
+        running["models"] = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-m", "voice_platform.voice.keep_ready", str(READY)],
+            cwd=ROOT,
+            env=here,
+            stdout=(LOGS / "models.log").open("wb"),
+            stderr=subprocess.STDOUT,
+        )
+        for _ in range(150):
+            if READY.exists() or running["models"].poll() is not None:
+                break
+            time.sleep(1)
+        if not READY.exists():
+            print("Not loaded yet, so the first call may be slow. See .online/models.log")
         print(f"\nOnline: {online['PUBLIC_APP_URL']}\nKeep this window open. Ctrl+C stops it.")
         while True:
             for name, process in running.items():
-                if process.poll() is not None:
+                if name != "models" and process.poll() is not None:
                     sys.exit(f"{name} stopped by itself. See {LOGS / f'{name}.log'}")
             time.sleep(2)
     except KeyboardInterrupt:

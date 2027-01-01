@@ -20,6 +20,7 @@ LiveKit types stay in this module.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import time
@@ -76,7 +77,7 @@ from voice_platform.knowledge.retrieval import CallKnowledge, KnowledgeRetriever
 from voice_platform.providers.embeddings.factory import build_embedding_provider, min_similarity
 from voice_platform.providers.llm.factory import build_llm_provider, preload_llm_provider
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
-from voice_platform.runtime.llm import Usage
+from voice_platform.runtime.llm import LLMRequest, Usage
 from voice_platform.runtime.outcome import call_outcome
 from voice_platform.runtime.session import CallSession, SessionIdentity, TurnAction, TurnResult
 from voice_platform.shared.config import Settings, get_settings
@@ -91,7 +92,13 @@ from voice_platform.usage.limits import Limits
 from voice_platform.usage.spending import book_for, llm_lines
 from voice_platform.voice.background import BackgroundGate
 from voice_platform.voice.clips import CLIP_TEXT, Clip, clip_audio
-from voice_platform.voice.listening import TurnEnd, answers_early, is_echo, means_go_on
+from voice_platform.voice.listening import (
+    SPOKEN_CHARS_PER_SECOND,
+    TurnEnd,
+    answers_early,
+    is_echo,
+    means_go_on,
+)
 from voice_platform.voice.speech_stack import (
     build_stt,
     build_tts,
@@ -136,6 +143,9 @@ class PlatformAgent(Agent):
         self.pending_action: TurnResult | None = None
         self.last_reply = ""  # to repeat if the caller couldn't hear it
         self.speaking_since: float | None = None
+        self.sound_began: float | None = None
+        self.seconds_spoken = 0.0  # in this call, without pauses
+        self.owed_notice = ""  # what the caller has to be told, but cut off: said next
         self.ignore_next_words = False  # they came from the room, not the caller
         self.last_sound = 0.0  # when the agent last finished speaking
         self.on_echo: Callable[[], None] = lambda: None
@@ -229,6 +239,9 @@ class PlatformAgent(Agent):
             caller_text = " ".join((i.text_content or "").strip() for i in items)
             self._heard.update(i.id for i in items)
             result = await self._runtime.handle_user_turn(caller_text)
+            if self.owed_notice and result.say:
+                result = dataclasses.replace(result, say=f"{self.owed_notice} {result.say}")
+                self.owed_notice = ""
             self._recorder.record_turn(
                 caller_text,
                 result,
@@ -342,9 +355,40 @@ def call_cost(
     return book.price(lines, at)
 
 
-async def _warm(warm_up: Any) -> None:
+def greeting_parts(text: str, must_hear: str) -> tuple[str, str]:
+    """(what the caller can't talk over, the rest). Only a recording notice has to be heard
+    in full, because the recording is already running."""
+    if not must_hear:
+        return "", text
+    at = text.find(must_hear)
+    if at < 0:  # reworded for speech: keep all of it
+        return text, ""
+    end = at + len(must_hear)
+    return text[:end].strip(), text[end:].strip()
+
+
+def was_heard(notice: str, text: str, seconds: float) -> bool:
+    """Had the agent got past `notice` when it was cut off after `seconds` of `text`?"""
+    at = text.find(notice)
+    # A little generous: saying it twice to someone who heard it sounds broken.
+    return at < 0 or seconds * SPOKEN_CHARS_PER_SECOND * 1.2 >= at + len(notice)
+
+
+RESUME_AFTER = 3.0  # seconds, until this call has shown how fast speech-to-text is
+
+
+def resume_after(delays: list[float]) -> float:
+    """How long a sentence stays paused after a sound, waiting to learn whether it was words.
+    Shorter than speech-to-text needs, and the agent talks on over a caller who did cut in.
+    `delays`: seconds from the caller's last sound to the transcript, latest last."""
+    if not delays:
+        return RESUME_AFTER
+    return min(max(1.5 * max(delays[-5:]), 1.5), 6.0)
+
+
+async def _warm(warm_up: Any, request: LLMRequest) -> None:
     try:
-        await warm_up()
+        await warm_up(request)
     except Exception as exc:  # warming is best-effort; the call goes on without it
         log.warning("worker.warm_up_failed", error=type(exc).__name__)
 
@@ -596,6 +640,7 @@ async def entrypoint(ctx: JobContext) -> None:
     end_reason = {"value": "caller_hung_up", "status": "completed"}
     recording: dict[str, str] = {}
     started: dict[str, float] = {}  # monotonic time the call was answered
+    listen_delays: list[float] = []  # caller stops speaking -> their words, per turn
     response_ms: list[float] = []  # caller stops speaking -> agent starts, per reply
     faults = SpeechFaults()
     closed = asyncio.Event()
@@ -702,6 +747,11 @@ async def entrypoint(ctx: JobContext) -> None:
                 call_id=str(loaded.call_id),
                 **{k: round(v, 3) for k, v in numbers.items()},
             )
+            if str(role) == "user" and numbers.get("transcription_delay", 0) > 0:
+                listen_delays.append(numbers["transcription_delay"])
+                session.options.interruption["false_interruption_timeout"] = resume_after(
+                    listen_delays
+                )
             if "tts_node_ttfb" in numbers:
                 faults.spoke()
             timing = turn_timing(str(role), numbers)
@@ -710,17 +760,49 @@ async def entrypoint(ctx: JobContext) -> None:
             if timing:  # shown on the call inspector's timeline
                 recorder.event("turn_timing", **timing)
 
-    async def _say(text: str) -> None:
+    async def _say(text: str, *, can_interrupt: bool = False) -> bool:
+        """False if the caller cut it off."""
         agent.last_reply = text
-        await session.say(text, allow_interruptions=False, add_to_chat_ctx=False)
+        handle = session.say(
+            text,
+            allow_interruptions=can_interrupt and loaded.config.advanced.interruptions_enabled,
+            add_to_chat_ctx=False,
+        )
+        await handle
+        return not handle.interrupted
+
+    async def _greet() -> None:
+        result = runtime.greeting(outbound=loaded.direction == "outbound")
+        recorder.record_turn(None, result, turns=runtime.state.turns, intent=runtime.state.intent)
+        safety = loaded.config.safety
+        notice = safety.recording_notice.strip() if settings.recordings_enabled else ""
+        fixed, rest = greeting_parts(result.say, notice)
+        if fixed:
+            await _say(fixed)
+            if agent.has_unheard():  # they asked something meanwhile: answer that instead
+                session.generate_reply()
+                return
+        if not rest:
+            return
+        if await _say(rest, can_interrupt=True):
+            if not loaded.config.advanced.interruptions_enabled and agent.has_unheard():
+                session.generate_reply()
+            return
+        disclosure = safety.ai_disclosure.strip()
+        if disclosure and not was_heard(disclosure, result.say, agent.seconds_spoken):
+            agent.owed_notice = disclosure
 
     @session.on("agent_state_changed")
     def _on_agent_state(ev: Any) -> None:
         if ev.new_state == "speaking":
             agent.speaking_since = agent.speaking_since or time.monotonic()
+            agent.sound_began = time.monotonic()
             return
         if ev.old_state == "speaking":
             agent.last_sound = time.monotonic()
+            if agent.sound_began is not None:
+                agent.seconds_spoken += agent.last_sound - agent.sound_began
+                agent.sound_began = None
         if session.current_speech is None or session.current_speech.done():
             agent.speaking_since = None
 
@@ -761,7 +843,8 @@ async def entrypoint(ctx: JobContext) -> None:
     async def _speak_runtime(result: TurnResult) -> None:
         recorder.record_turn(None, result, turns=runtime.state.turns, intent=runtime.state.intent)
         if result.say:
-            await _say(result.say)
+            # A goodbye is said to the end; anything else the caller can talk over.
+            await _say(result.say, can_interrupt=result.action is TurnAction.CONTINUE)
         if result.action is not TurnAction.CONTINUE:
             agent.pending_action = result
 
@@ -890,9 +973,7 @@ async def entrypoint(ctx: JobContext) -> None:
             rec_task = asyncio.ensure_future(_start_recording())
             _background.add(rec_task)
             rec_task.add_done_callback(_background.discard)
-        await _speak_runtime(runtime.greeting(outbound=loaded.direction == "outbound"))
-        if agent.has_unheard():  # asked during the greeting, which can't be interrupted
-            session.generate_reply()
+        await _greet()
 
         # Act on transfer / end-of-call decisions after the reply has been spoken.
         while not closed.is_set():
@@ -960,12 +1041,6 @@ async def _build_runtime(
     )
     registry = ToolRegistry([*PLATFORM_TOOLS, *own, *external])
     llm_provider = build_llm_provider(settings, services.think)
-    warm_up = getattr(llm_provider, "warm_up", None)
-    if warm_up is not None:
-        # A local model may be unloaded; load it while the greeting plays, not on turn one.
-        task = asyncio.ensure_future(_warm(warm_up))
-        _background.add(task)
-        task.add_done_callback(_background.discard)
     runtime = CallSession(
         SessionIdentity(
             loaded.organization_id,
@@ -988,6 +1063,12 @@ async def _build_runtime(
         },
         reply_budget_seconds=settings.llm_reply_budget_seconds,
     )
+    warm_up = getattr(llm_provider, "warm_up", None)
+    if warm_up is not None:
+        # A local model reads its instructions while the greeting plays, not on turn one.
+        task = asyncio.ensure_future(_warm(warm_up, runtime.opening_request()))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
     return runtime, llm_provider
 
 
@@ -1014,7 +1095,8 @@ def _build_session(
                 # Pause as soon as the caller speaks. PlatformAgent.stt_node then decides from
                 # the words whether to stop (min_interruption_words) or carry on.
                 "min_words": 0,
-                # What is said during the greeting still counts.
+                "false_interruption_timeout": RESUME_AFTER,
+                # What is said over a sentence that can't be interrupted still counts.
                 "discard_audio_if_uninterruptible": False,
             },
             preemptive_generation={"enabled": False},

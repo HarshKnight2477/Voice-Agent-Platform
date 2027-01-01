@@ -7,6 +7,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from voice_platform.connections.service import Services
 from voice_platform.providers.llm.factory import (
     LLMConfigurationError,
     build_llm_provider,
@@ -25,6 +26,7 @@ from voice_platform.runtime.llm import (
     ToolSpec,
 )
 from voice_platform.shared.config import Environment, Settings
+from voice_platform.voice.keep_ready import jobs
 
 
 def settings(**over: Any) -> Settings:
@@ -174,3 +176,25 @@ def test_preload_imports_the_chosen_provider_without_building_it(
         "voice_platform.providers.llm.anthropic_provider",
         "voice_platform.providers.llm.ollama_provider",
     ]
+
+
+async def test_warm_up_reads_the_instructions_a_call_will_start_with() -> None:
+    p, seen = provider(lambda r: httpx.Response(200, json={}))
+    await p.warm_up(REQUEST)
+    real = p.build_body(REQUEST)
+    assert seen[0]["messages"] == real["messages"] and seen[0]["tools"] == real["tools"]
+    assert seen[0]["options"]["num_predict"] == 1  # reading is enough
+
+
+def test_only_what_runs_on_this_computer_is_kept_loaded() -> None:
+    online: Any = object()
+    here = settings(embedding_provider="ollama", speech_provider="local")
+    assert set(jobs(here, Services())) == {"think", "search", "listen", "speak"}
+    assert set(jobs(here, Services(think=online, listen=online))) == {"search", "speak"}
+    assert (
+        jobs(
+            settings(llm_provider="none", embedding_provider="hashing", speech_provider="none"),
+            Services(),
+        )
+        == {}
+    )

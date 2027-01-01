@@ -82,7 +82,7 @@ services:
           address: redis:6379
           password: ${REDIS_PASSWORD}
         sip_port: 5060
-        rtp_port: 10000-10049
+        rtp_port: ${SIP_RTP_PORTS:-10000-10049}
         listen_ip: 0.0.0.0
         nat_1_to_1_ip: ${SIP_PUBLIC_IP:-127.0.0.1}
         hide_inbound_port: true
@@ -94,7 +94,7 @@ services:
     ports:
       - "${SIP_BIND_IP:-127.0.0.1}:5060:5060/udp"
       - "${SIP_BIND_IP:-127.0.0.1}:5060:5060/tcp"
-      - "${SIP_BIND_IP:-127.0.0.1}:10000-10049:10000-10049/udp"
+      - "${SIP_BIND_IP:-127.0.0.1}:${SIP_RTP_PORTS:-10000-10049}:${SIP_RTP_PORTS:-10000-10049}/udp"
 
   egress:
     # LiveKit Egress: records calls (both sides mixed, audio only) to ./.recordings.
