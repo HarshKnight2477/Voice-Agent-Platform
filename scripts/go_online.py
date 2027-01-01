@@ -28,6 +28,9 @@ SETTINGS = ROOT / ".env.online"
 FOR_VERCEL = ROOT / ".env.vercel"
 LOGS = ROOT / ".online"
 READY = LOGS / "models.ready"  # made by keep_ready once everything is loaded
+KEEP_LOGS = 5
+# Calls at the same time, over all businesses, unless the AI services page or .env says otherwise.
+CALLS_AT_ONCE = "2"
 API = ["-m", "uvicorn", "voice_platform.api.main:create_app", "--factory", "--port"]
 LIVEKIT = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
 
@@ -66,6 +69,32 @@ def write_for_vercel(this_pc: str) -> None:
     lines = [f"{name}={value}\n" for name, value in values.items() if value]
     FOR_VERCEL.write_text("".join(lines), encoding="utf-8")
     print(f"Written: {FOR_VERCEL}")
+
+
+def has_backup_passphrase() -> bool:
+    """Makes one the first time. It is never printed: it stays in .env."""
+    file = ROOT / ".env"
+    lines = file.read_text(encoding="utf-8").splitlines() if file.exists() else []
+    if any(line.startswith("BACKUP_PASSPHRASE=") and line.split("=", 1)[1] for line in lines):
+        return True
+    if not file.exists():
+        return False
+    with file.open("a", encoding="utf-8") as f:
+        f.write(
+            "\n# Opens the backups in .backups. Keep a copy somewhere other than this computer:\n"
+            "# without it they are useless.\n"
+            f"BACKUP_PASSPHRASE={secrets.token_urlsafe(32)}\n"
+        )
+    print("Made a passphrase for the backups: BACKUP_PASSPHRASE in .env. Keep a copy elsewhere.")
+    return True
+
+
+def keep_old_log(name: str) -> None:
+    """The last few runs stay readable: worker.log, worker.1.log (the run before), ..."""
+    for n in range(KEEP_LOGS - 1, -1, -1):
+        file = LOGS / (f"{name}.{n}.log" if n else f"{name}.log")
+        if file.exists():
+            file.replace(LOGS / f"{name}.{n + 1}.log")
 
 
 def in_use(port: int) -> bool:
@@ -109,9 +138,16 @@ def main() -> None:
             )
 
     print("Starting the Docker services...")
-    docker = ["docker", "compose", "--profile", "speech", "up", "-d", "--wait"]
+    profiles = ["--profile", "speech"]
+    if has_backup_passphrase():
+        profiles += ["--profile", "backup"]
+    docker = ["docker", "compose", *profiles, "up", "-d", "--wait"]
     if subprocess.run(docker, cwd=ROOT, check=False).returncode:  # noqa: S603
         sys.exit("Docker didn't start the services. Open Docker Desktop, wait, and try again.")
+
+    migrate = [sys.executable, "-m", "voice_platform.cli", "db-setup"]
+    if subprocess.run(migrate, cwd=ROOT, check=False).returncode:  # noqa: S603
+        sys.exit("The database couldn't be brought up to date.")
 
     calls = {k: online[k] for k in LIVEKIT if online.get(k)}
     if 0 < len(calls) < len(LIVEKIT):
@@ -119,7 +155,14 @@ def main() -> None:
     if not calls:
         print("No LiveKit Cloud keys in .env.online: voice calls work on this computer only.")
     # Ten times the usual tries, so a demo doesn't end in "Too many attempts".
-    here = os.environ | calls | {"SIGN_IN_TRIES_FACTOR": "10"}
+    usual = {"CALLS_AT_ONCE_TOTAL": CALLS_AT_ONCE, "BACKUP_STATUS_FILE": ".backups/last-success"}
+    dotenv = (ROOT / ".env").read_text(encoding="utf-8") if (ROOT / ".env").exists() else ""
+    here = (
+        {k: v for k, v in usual.items() if f"\n{k}=" not in f"\n{dotenv}"}
+        | os.environ
+        | calls
+        | {"SIGN_IN_TRIES_FACTOR": "10"}
+    )
     internet = here | {
         "PUBLIC_APP_URL": online["PUBLIC_APP_URL"],
         "WEB_PROXY_SECRET": online["WEB_PROXY_SECRET"],
@@ -142,6 +185,7 @@ def main() -> None:
     running: dict[str, subprocess.Popen[bytes]] = {}
     try:
         for name, (command, env) in parts.items():
+            keep_old_log(name)
             with (LOGS / f"{name}.log").open("wb") as log:
                 running[name] = subprocess.Popen(  # noqa: S603
                     [sys.executable, *command],
@@ -155,6 +199,7 @@ def main() -> None:
             if not wait_until_up(port, headers, running[name]):
                 sys.exit(f"{name} didn't start. See {LOGS / f'{name}.log'}")
         print("Loading the AI model and voices (up to two minutes)...")
+        keep_old_log("models")
         running["models"] = subprocess.Popen(  # noqa: S603
             [sys.executable, "-m", "voice_platform.voice.keep_ready", str(READY)],
             cwd=ROOT,

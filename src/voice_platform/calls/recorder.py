@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from voice_platform.calls.models import (
     Call,
+    CallAlert,
     CallerMessage,
     CallEvent,
     CallMessage,
@@ -44,6 +45,8 @@ from voice_platform.usage.models import UsageCheck
 log = get_logger(__name__)
 
 MAX_EVENT_DATA_KEYS = 20
+# A failed call that isn't a fault of the platform.
+NOT_A_FAULT = ("not_answered", "all_lines_busy", "outbound_not_set_up", "never_connected")
 RETRY_SECONDS = (0.2, 0.5, 1.0, 2.0)  # then every 2 s until the call is closed
 
 Write = Callable[[AsyncSession], Awaitable[None]]
@@ -184,11 +187,14 @@ class CallRecorder:
             for ev in result.events
         ]
         usage = result.metrics.usage
+        emergency = any(ev.get("type") == "emergency_advice" for ev in result.events)
 
         async def write(s: AsyncSession) -> None:
             s.add_all([CallMessage(**row) for row in messages])
             s.add_all([CallEvent(**row) for row in events])
             await s.flush()  # a repeat of a saved turn stops here, before adding its tokens
+            if emergency:
+                await s.execute(self._alert("emergency"))
             await s.execute(
                 update(Call)
                 .where(Call.id == self._call)
@@ -202,12 +208,22 @@ class CallRecorder:
 
         self._enqueue("turn", write)
 
+    def _alert(self, kind: str) -> Any:
+        """Somebody has to hear about this call (calls/alerts.py)."""
+        return (
+            insert(CallAlert)
+            .values(call_id=self._call, kind=kind, organization_id=self._org)
+            .on_conflict_do_nothing()
+        )
+
     def event(self, type_: str, **data: Any) -> None:
         """A timeline entry outside a turn (transfer, outgoing call, recording)."""
         row = self._event_row(type_, data, datetime.now(UTC))
 
         async def write(s: AsyncSession) -> None:
             s.add(CallEvent(**row))
+            if type_ == "transfer_failed":
+                await s.execute(self._alert("transfer_failed"))
 
         self._enqueue("event", write)
 
@@ -248,6 +264,8 @@ class CallRecorder:
             )
             # Frees the line for the business's next call.
             await s.execute(delete(OpenCall).where(OpenCall.call_id == self._call))
+            if status == "failed" and not end_reason.startswith(NOT_A_FAULT):
+                await s.execute(self._alert("call_failed"))
 
         self._enqueue("end", write)
 
@@ -337,4 +355,5 @@ class CallRecorder:
             )
             s.add(row)
             await s.flush()
+            await s.execute(self._alert("message"))
             return str(row.id)[:8]

@@ -24,7 +24,8 @@ log = get_logger(__name__)
 class AccountEmail:
     to: str
     kind: str  # "verify_email" | "reset_password" | "invitation" | "usage_80" | "usage_100"
-    # | "backups_stopped" | "disk_nearly_full" (to the operator)
+    # | "caller_message" | "caller_emergency" | "caller_transfer_failed"
+    # | "calls_failing" | "backups_stopped" | "disk_nearly_full" (to the operator)
     link: str
 
 
@@ -56,6 +57,10 @@ _SUBJECTS = {
     "platform_changed": "Your platform's settings were changed",
     "service_too_busy": "An AI service can't keep up with your calls",
     "two_step_on": "Two-step sign-in is on",
+    "caller_message": "A caller left you a message",
+    "caller_emergency": "Urgent: a caller described an emergency",
+    "caller_transfer_failed": "A caller asked for a person, and nobody answered",
+    "calls_failing": "A call failed",
     "two_step_off": "Two-step sign-in was switched off",
     "backup_code_used": "A backup code was used to sign in",
 }
@@ -91,6 +96,22 @@ _BODIES = {
     "service_no_credit": (
         "An online AI service says your account is out of credit, so calls that need it are "
         "failing. Add credit on the service's website, or switch to another service here:"
+    ),
+    "caller_message": (
+        "Your agent took a message from a caller, who expects to hear back. Read it here:"
+    ),
+    "caller_emergency": (
+        "A caller described what sounds like an emergency. The agent told them to call the "
+        "emergency number. Read what was said, and call them if you can:"
+    ),
+    "caller_transfer_failed": (
+        "A caller asked to speak to a person, but your number didn't answer. They may be "
+        "waiting for a call back. See the call:"
+    ),
+    "calls_failing": (
+        "At least one call was cut short by a fault on the platform, and the caller heard an "
+        "apology or nothing. More of these are not emailed for an hour. Look at the worker's log "
+        "on the server that runs:"
     ),
     "two_step_on": (
         "Signing in to your account now needs a code from your authenticator app. Every other "

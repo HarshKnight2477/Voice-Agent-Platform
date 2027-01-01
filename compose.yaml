@@ -149,6 +149,34 @@ services:
     ports:
       - "127.0.0.1:8880:8880"
 
+  backup:
+    # An encrypted copy of the database, files and .env every few hours, in BACKUP_DIR. Started
+    # by scripts/go_online.py. Commands: deploy/backup/backup.sh. Copy the folder to another
+    # computer too: a copy on this one doesn't help if its disk breaks.
+    image: pgvector/pgvector:pg16
+    profiles: ["backup"]
+    restart: unless-stopped
+    init: true
+    entrypoint: ["bash", "/usr/local/bin/backup"]
+    command: ["schedule"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-6}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy/backup/backup.sh:/usr/local/bin/backup:ro
+      - ./.env:/config/.env:ro
+      - ${BACKUP_DIR:-./.backups}:/backups
+      - ./.knowledge:/files/knowledge
+      - ./.recordings:/files/recordings
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   stt-models:
   postgres-data:

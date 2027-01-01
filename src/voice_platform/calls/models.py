@@ -188,6 +188,20 @@ class ToolExecution(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class CallAlert(Base):
+    """Calls somebody has to hear about. Ids only, read across organizations by calls/alerts.py,
+    which then works inside each business's own context."""
+
+    __tablename__ = "call_alerts"
+
+    call_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(24), primary_key=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=func.now()
+    )
+
+
 class CallerMessage(Base):
     """A message the agent took for the business (from the take_message tool)."""
 

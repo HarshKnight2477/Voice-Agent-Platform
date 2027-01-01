@@ -79,6 +79,7 @@ class BookingConfirmation:
     kind: BookingKind = "reservation"
     customer_phone: str | None = None
     staff: str = ""
+    source: str = "call"
 
 
 class SchedulingProvider(Protocol):

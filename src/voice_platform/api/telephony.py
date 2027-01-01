@@ -191,6 +191,21 @@ async def create_carrier(
         return _carrier_out(carrier)
 
 
+class PhoneSetupOut(BaseModel):
+    sip_address: str | None = Field(
+        description="Where phone providers send calls (host:port). None: this server can't be "
+        "reached from the phone network yet"
+    )
+
+
+@router.get("/phone-setup")
+async def phone_setup(
+    settings: AppSettings, ctx: AuthContext = require(Permission.PHONE_NUMBERS_READ)
+) -> PhoneSetupOut:
+    del ctx
+    return PhoneSetupOut(sip_address=settings.sip_public_address.strip() or None)
+
+
 @router.get("/carriers")
 async def list_carriers(
     sm: SessionMaker,

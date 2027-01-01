@@ -381,6 +381,25 @@ class BookingOut(BaseModel):
     created_at: datetime
 
 
+def booking_out(b: Booking) -> BookingOut:
+    return BookingOut(
+        id=b.id,
+        reference=b.reference,
+        kind=b.kind,
+        status=b.status,
+        starts_at=b.starts_at,
+        ends_at=b.ends_at,
+        party_size=b.party_size,
+        customer_name=b.customer_name,
+        customer_phone=b.customer_phone,
+        service=b.service,
+        staff=b.staff,
+        source=b.source,
+        call_id=b.call_id,
+        created_at=b.created_at,
+    )
+
+
 class PersonOut(BaseModel):
     name: str
     role: str
@@ -435,25 +454,7 @@ async def list_bookings(
                 .limit(1000)
             )
         )
-    return [
-        BookingOut(
-            id=b.id,
-            reference=b.reference,
-            kind=b.kind,
-            status=b.status,
-            starts_at=b.starts_at,
-            ends_at=b.ends_at,
-            party_size=b.party_size,
-            customer_name=b.customer_name,
-            customer_phone=b.customer_phone,
-            service=b.service,
-            staff=b.staff,
-            source=b.source,
-            call_id=b.call_id,
-            created_at=b.created_at,
-        )
-        for b in rows
-    ]
+    return [booking_out(b) for b in rows]
 
 
 @router.post("/bookings/{booking_id}/cancel")

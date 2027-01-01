@@ -19,6 +19,8 @@ from voice_platform.api import (
     agents,
     analytics,
     auth,
+    bookings,
+    caller_messages,
     calls,
     health,
     integrations,
@@ -34,6 +36,7 @@ from voice_platform.api import (
 )
 from voice_platform.api.dependencies import CSRF_HEADER, SESSION_COOKIE
 from voice_platform.api.errors import install_error_handlers
+from voice_platform.calls.alerts import CallAlerts, run_call_alerts
 from voice_platform.calls.cleanup import run_cleanup
 from voice_platform.calls.retention import run_retention
 from voice_platform.connections.live import LiveEmbedder, LiveLLM, LiveRetriever
@@ -74,11 +77,13 @@ def build_routes(app: FastAPI) -> None:
     app.include_router(agents.router)
     app.include_router(agent_tests.router)
     app.include_router(calls.router)
+    app.include_router(caller_messages.router)
     app.include_router(analytics.router)
     app.include_router(telephony.router)
     app.include_router(knowledge.router)
     app.include_router(voices.router)
     app.include_router(integrations.router)
+    app.include_router(bookings.router)
     app.include_router(tools.router)
     app.include_router(usage.router)
     app.include_router(platform.router)
@@ -172,6 +177,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 stop,
             )
         )
+        call_alerts = asyncio.create_task(
+            run_call_alerts(
+                CallAlerts(
+                    app.state.sessionmaker,
+                    app.state.email_sender,
+                    settings.public_app_url,
+                    settings.operator_email,
+                ),
+                stop,
+            )
+        )
         retention = asyncio.create_task(
             run_retention(app.state.sessionmaker, settings.recordings_dir, stop)
         )
@@ -187,7 +203,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             stop.set()
-            for task in (worker, tests_worker, cleanup, alerts, retention, watch):
+            for task in (worker, tests_worker, cleanup, alerts, call_alerts, retention, watch):
                 if task is not None:
                     await task
             await redis.aclose()

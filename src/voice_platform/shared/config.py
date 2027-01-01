@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     # (hosted: wss://livekit.example.com for browsers, http://livekit:7880 inside the network).
     livekit_public_url: str = ""
     # Dispatch name the agent worker registers under. Explicit dispatch only.
+    # Where phone providers send calls, as host:port, for the Phone numbers page. Empty = this
+    # server can't be reached from the phone network yet, and the page says so.
+    sip_public_address: str = ""
     livekit_agent_name: str = "voice-agent"
     # Agent worker: processes kept ready for the next call, and how long a stopping worker
     # waits for calls in progress to finish (never cut a call short on a deploy).

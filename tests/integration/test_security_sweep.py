@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from voice_platform.api.dependencies import current_session, operator_session
 from voice_platform.api.main import build_routes
+from voice_platform.calls.models import CallerMessage
 from voice_platform.infrastructure.database import tenant_transaction
 from voice_platform.integrations.models import Booking
 from voice_platform.providers.telephony.livekit_provider import LiveKitProvider
@@ -403,6 +404,13 @@ async def _business_with_everything(
             "text": "Planted text.",
         },
         ("POST", "/api/v1/knowledge-bases/{kb_id}/search"): {"question": "opening hours"},
+        ("PATCH", "/api/v1/messages/{message_id}"): {"status": "done"},
+        ("POST", "/api/v1/bookings/{booking_id}/move"): {
+            "day": "2027-03-01",
+            "at": "10:00",
+            "minutes": 30,
+            "timezone": "UTC",
+        },
     }
 
     starts = datetime.now(UTC) + timedelta(days=2)
@@ -418,6 +426,17 @@ async def _business_with_everything(
         s.add(booking)
         await s.flush()
         booking_id = str(booking.id)
+        message = CallerMessage(
+            organization_id=org_id,
+            call_id=uuid.UUID(call),
+            caller_name="Asha",
+            callback_number="+919812345678",
+            message="Call me back",
+            idempotency_key=uuid.uuid4().hex,
+        )
+        s.add(message)
+        await s.flush()
+        message_id = str(message.id)
 
     ids = {
         "agent_id": agent,
@@ -432,6 +451,7 @@ async def _business_with_everything(
         "integration_id": integration,
         "invitation_id": invitation,
         "booking_id": booking_id,
+        "message_id": message_id,
         "session_id": session_id,
         "user_id": user_id,
     }
@@ -494,6 +514,7 @@ async def test_another_business_cannot_reach_anything(h: Harness) -> None:
         "integration_id": "/api/v1/integrations",
         "invitation_id": "/api/v1/organizations/current/invitations",
         "booking_id": "/api/v1/bookings",
+        "message_id": "/api/v1/messages?status=new",
         "session_id": "/api/v1/auth/sessions",
     }
     for key, url in lists.items():
@@ -512,6 +533,7 @@ QUEUE_TABLES = {
     "agent_test_jobs",
     "open_calls",
     "usage_checks",
+    "call_alerts",
     "retention_checks",
 }
 

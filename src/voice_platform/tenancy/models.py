@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -33,6 +34,8 @@ class Organization(TimestampMixin, Base):
     slug: Mapped[str] = mapped_column(CITEXT, nullable=False, unique=True)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, server_default="UTC")
     data_retention_days: Mapped[int] = mapped_column(Integer, nullable=False, server_default="90")
+    # Email owners and admins about messages, emergencies and failed transfers (calls/alerts.py).
+    alert_emails: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

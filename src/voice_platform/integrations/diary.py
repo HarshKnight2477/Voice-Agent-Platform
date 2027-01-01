@@ -24,6 +24,7 @@ from voice_platform.integrations.ports import BookingKind, IntegrationError, Slo
 
 DAY_KEYS: tuple[Weekday, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+BLOCK = "block"  # a booking's source: time blocked on the dashboard, with no customer
 ANYONE = "any"  # the caller doesn't mind who they see
 
 
@@ -94,6 +95,8 @@ class Booked(Protocol):
     def party_size(self) -> int: ...
     @property
     def staff(self) -> str: ...
+    @property
+    def source(self) -> str: ...
 
 
 # ---------------------------------------------------------------- finding the right person
@@ -288,9 +291,13 @@ class Diary:
         person: StaffMember | None = None,
     ) -> bool:
         end = start + self.length(kind, person)
-        same_time = [
-            b for b in booked if b.kind == kind and b.starts_at < end and b.ends_at > start
-        ]
+        overlapping = [b for b in booked if b.starts_at < end and b.ends_at > start]
+        if any(
+            b.source == BLOCK and (not b.staff or (person is not None and b.staff == person.name))
+            for b in overlapping
+        ):
+            return False
+        same_time = [b for b in overlapping if b.kind == kind and b.source != BLOCK]
         if kind == "reservation":
             return sum(b.party_size for b in same_time) + party <= self.settings.seats_per_slot
         if person is not None:

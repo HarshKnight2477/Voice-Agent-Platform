@@ -55,5 +55,8 @@ Thumbs.db
 .recordings/
 .knowledge/
 
+# Encrypted backups made on this computer
+.backups/
+
 # Logs of scripts/go_online.py
 .online/

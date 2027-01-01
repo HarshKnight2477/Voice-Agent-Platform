@@ -64,6 +64,9 @@ class OrganizationOut(BaseModel):
     slug: str
     timezone: str
     data_retention_days: int
+    alert_emails: bool = Field(
+        description="Email owners and admins about messages, emergencies and failed transfers"
+    )
     created_at: datetime
 
 
@@ -71,6 +74,7 @@ class OrganizationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=200)
     timezone: str | None = None
     data_retention_days: int | None = Field(default=None, ge=1, le=3650)
+    alert_emails: bool | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -129,6 +133,7 @@ def _org_out(org: Organization) -> OrganizationOut:
         slug=org.slug,
         timezone=org.timezone,
         data_retention_days=org.data_retention_days,
+        alert_emails=org.alert_emails,
         created_at=org.created_at,
     )
 
